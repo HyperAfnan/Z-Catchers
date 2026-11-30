@@ -334,7 +334,7 @@ Run a scheduled check every **1 minute** (or 5 minutes):
 
      * Record in `notification_logs`.
 
-Manual push nags require an active member session. Each sender, target, sleep cycle, and reminder stage has a 15-minute cooldown.
+Manual push nags require an active member session. A friend can send a bedtime nudge from 60 minutes before the recipient's scheduled bedtime through the existing overdue window. Pre-bedtime pushes show the rounded-up minutes remaining and the recipient's local bedtime. One five-minute cooldown per sender, recipient, and sleep cycle applies across wind-down, overdue, and wake-up nags. Sleep Shield and wake-up eligibility still apply. If the recipient has no push-enabled device, the delivery feedback links to their Discord journal when available.
 
 ### 5.4 Discord Journal URL Validation & Deep Linking
 

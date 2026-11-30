@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-30T16:27:00Z
-> **Active working branch:** `codex/notification-timing-phase-1` from `dev` at `294f1a2`. Implementation commit `b1a73c5953396cc1d0967fc7192a7beafb2d8666`.
-> **Verification:** `npx tsc --noEmit`, all 56 `npm run test:unit` suites, and `npm run build` passed on Node.js 22. Seeded Chromium verified the live countdown and receipt at 390 px and 1440 px using members in four timezones.
+> **Last Updated:** 2026-11-30T16:41:26Z
+> **Active working branch:** `codex/notification-timing-phase-2` from `dev` at `2ff42d5`. Implementation commit `4fb993429741f6274c65596213c905a6f800621a`.
+> **Verification:** `npx tsc --noEmit`, all 56 `npm run test:unit` suites, and `npm run build` passed. Seeded Chromium verified the bedtime and wake-up controls at 390 px and 1440 px with four timezones. A disposable PostgreSQL rehearsal exercised the forward migration and existing stage claims.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -15,6 +15,19 @@
 
 ---
 
+## November 30 - Notification timing phase 2
+
+- Manual bedtime nags open an hour before the recipient’s scheduled bedtime. Pushes round the remaining minutes up at send time, show their local bedtime, and stop queuing at bedtime. The details panel offers the Discord journal when no push device is available.
+- Bedtime and wake-up reminders use one five-minute claim per sender, recipient, and sleep cycle. The migration accounts for existing stage claims, and failed-send cleanup is guarded by the claim timestamp. The card uses a shared browser timer and the server’s remaining seconds.
+- Updated `src/app/api/members/nag-notif/route.ts`, `src/components/MemberCard.tsx`, `src/lib/sleepEngine.ts`, and `supabase/schema.sql`. Added `src/lib/discordJournal.ts` and `supabase/migrations/20261206_manual_nag_cooldown.sql`.
+- Extended `scripts/test-nag-notifications.mjs`, `scripts/test-wake-up-nag.mjs`, `scripts/test-dispatch-recovery.mjs`, `scripts/test-nightly-strike-transaction.mjs`, and `scripts/test-dispatcher-ci.mjs`. Updated `PROJECT_SPEC.md`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, and `HANDOFF.md`.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Phase 2 manual nags and optional improvements | DONE | Covered by route, database, and browser checks. |
+| Phase 2 integration into dev | IN PROGRESS | Review the feature PR and its build and Supabase dispatcher checks, then merge into `dev`. |
+| Phase 2 deployment | TODO | Apply `20261206_manual_nag_cooldown.sql` to the target Supabase database before deploying the app. Verify a reminder on a subscribed physical device and confirm retries across bedtime respect the shared cooldown. |
+
 ## November 30 - Notification timing phase 1
 
 - The card and dispatcher share a 10-minute cutoff. At bedtime, the card shows 10 minutes left. At +5:00 it shows five and at +9:59 it shows one. At +10:00 it shows overdue. Details shows **Strike recorded** once the roster includes the nightly record.
@@ -25,8 +38,7 @@
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | Phase 1 grace countdown and strike deadline | DONE | Review the feature PR against `dev`. |
-| Phase 1 integration | IN PROGRESS | Review hosted CI and merge the feature PR into `dev`. |
-| Phase 2 manual nags | TODO | After Phase 1 merges, branch from the latest `origin/dev`. Update `src/components/MemberCard.tsx` and `src/app/api/members/nag-notif/route.ts` to open manual bedtime nags at −60 minutes and round the push countdown at send time. Migrate `claim_manual_nag` to one five-minute claim per sender, recipient, and cycle across reminder stages. Test legacy claims and retries across bedtime in disposable PostgreSQL. |
+| Phase 1 integration | DONE | [PR #138](https://github.com/KrishJdev/Z-Catchers/pull/138) merged into `dev` at `2ff42d5`. |
 
 ## November 30 - Owner Metastrike requests
 

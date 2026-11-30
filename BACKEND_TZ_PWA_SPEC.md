@@ -434,6 +434,12 @@ The one-minute Supabase job is installed separately with `supabase/schedule_disp
    * Dispatch push alert to remaining awake members containing $M$'s `journal_url`.
 6. **Push TTL:** Wind-down expires at the selected bedtime. Bedtime alerts and community nags can queue for up to five minutes and expire by the end of the 30-minute recovery window. The dispatcher checks current sleep history before each community push and limits delivery to the time before the recipient’s pre-bedtime quiet period. Strike alerts can queue for up to five minutes within a 30-minute alert window after the strike is committed. A missed strike alert can retry from its ledger entry without issuing another strike. Manual nags can queue for up to two minutes, bounded by the end of the selected wind-down or overdue window when applicable.
 
+### Manual reminder pushes
+
+`POST /api/members/nag-notif` uses the recipient’s active Luxon sleep cycle. Bedtime nags open exactly 60 minutes before bedtime and keep the existing eight-hour overdue window, Sleep Shield, check-in, and Metastrike protections. Each pre-bedtime send rounds the remaining time up to a whole minute, includes the recipient's local bedtime, and expires by bedtime. Requests at or after bedtime use overdue copy. Wake-up nags keep their existing scheduled wake-time check.
+
+`claim_manual_nag` atomically claims one five-minute cooldown per sender, recipient, and sleep-cycle date across all manual reminder stages. During rollout it checks legacy stage claims under the same lock. Rejected retries return the remaining seconds in JSON and `Retry-After`. When no delivery succeeds, cleanup releases only the exact claim timestamp. Journal assists use their existing log key. When there are no push devices, the response lets the roster show the recipient’s validated Discord journal link beside delivery feedback.
+
 ---
 
 ## 4. Discord Journal Validation
