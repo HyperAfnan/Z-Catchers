@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-30T15:23:18.802Z
-> **Active working branch:** `codex/owner-metastrike-review` from `dev` at `c1cfc8b`. Implementation commit `96d2ac38923f9c811ef731805f7b33ba76fa95f9` on [PR #135](https://github.com/KrishJdev/Z-Catchers/pull/135).
-> **Verification:** TypeScript, all 56 `npm run test:unit` suites, and the production build passed locally on Node.js 22. The hosted disposable Supabase smoke test is pending.
+> **Last Updated:** 2026-11-30T16:27:00Z
+> **Active working branch:** `codex/notification-timing-phase-1` from `dev` at `294f1a2`. Implementation commit `b1a73c5953396cc1d0967fc7192a7beafb2d8666`.
+> **Verification:** `npx tsc --noEmit`, all 56 `npm run test:unit` suites, and `npm run build` passed on Node.js 22. Seeded Chromium verified the live countdown and receipt at 390 px and 1440 px using members in four timezones.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -14,6 +14,19 @@
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
 ---
+
+## November 30 - Notification timing phase 1
+
+- The card and dispatcher share a 10-minute cutoff. At bedtime, the card shows 10 minutes left. At +5:00 it shows five and at +9:59 it shows one. At +10:00 it shows overdue. Details shows **Strike recorded** once the roster includes the nightly record.
+- Aligned the roster clock to the next 30-second boundary. Current-cycle evaluation, catch-up, the strike write, and reviewed Metastrike cutoff calculations use the shared cutoff.
+- Updated `src/app/page.tsx`, `src/components/MemberCard.tsx`, `src/lib/sleepEngine.ts`, `src/lib/cronDispatcher.ts`, `src/lib/strikes.ts`, `src/lib/metastrikes.ts`, `PROJECT_SPEC.md`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, and `HANDOFF.md`.
+- Extended `scripts/test-compact-member-cards.mjs`, `scripts/test-cron-dispatcher.mjs`, `scripts/test-strikes-system.mjs`, and `scripts/test-metastrike-overflow-fix.mjs`. Coverage includes repeated dispatch, cross-midnight catch-up, a check-in at +9:59, and an approved Metastrike.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Phase 1 grace countdown and strike deadline | DONE | Review the feature PR against `dev`. |
+| Phase 1 integration | IN PROGRESS | Review hosted CI and merge the feature PR into `dev`. |
+| Phase 2 manual nags | TODO | After Phase 1 merges, branch from the latest `origin/dev`. Update `src/components/MemberCard.tsx` and `src/app/api/members/nag-notif/route.ts` to open manual bedtime nags at −60 minutes and round the push countdown at send time. Migrate `claim_manual_nag` to one five-minute claim per sender, recipient, and cycle across reminder stages. Test legacy claims and retries across bedtime in disposable PostgreSQL. |
 
 ## November 30 - Owner Metastrike requests
 
