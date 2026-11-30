@@ -5,6 +5,9 @@ export { Settings };
 
 /** Maximum early check-in window before the scheduled bedtime. */
 export const EARLY_CHECK_IN_MINUTES = 6 * 60;
+
+/** Minutes after bedtime before a missed check-in is eligible for an automatic strike. */
+export const BEDTIME_GRACE_MINUTES = 10;
 export type { DayKey, DailySchedule, WeeklySchedule };
 
 export const DAY_KEYS: readonly DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -1735,13 +1738,11 @@ export function computeMemberState(
     needsWakeUpLog = false;
     checkedInEarly = false;
 
-    if (diffMinutes <= 5) {
-      // 5-minute wind-down grace window
+    if (diffMinutes < BEDTIME_GRACE_MINUTES) {
       status = 'BEDTIME_GRACE';
-      graceMinutesLeft = Math.max(1, Math.ceil(5 - diffMinutes));
+      graceMinutesLeft = Math.ceil(BEDTIME_GRACE_MINUTES - diffMinutes);
       statusText = `Grace Period: ${graceMinutesLeft}m left`;
     } else {
-      // Past 5 minutes: Bedtime nag active (automated strike fires at 10m via cron, member remains overdue)
       status = 'OVERDUE_NAG_NOW';
       statusText = `Bedtime hit ${Math.floor(diffMinutes)}m ago — Nag them!`;
     }

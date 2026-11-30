@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Member } from '@/lib/db';
-import { EARLY_CHECK_IN_MINUTES, formatTime12h, type MemberState } from '@/lib/sleepEngine';
+import { BEDTIME_GRACE_MINUTES, EARLY_CHECK_IN_MINUTES, formatTime12h, type MemberState } from '@/lib/sleepEngine';
 import { formatGmtOffset } from '@/lib/timezone';
 
 interface MemberCardProps {
@@ -332,7 +332,7 @@ export function MemberCard({
   const isMetastrikeActive = Boolean(
     member.is_metastrike_active || member.tonight_strike_log?.record_type === 'metastrike'
   );
-  const isStrikeIssuedTonight = Boolean(member.tonight_strike_log?.record_type === 'strike');
+  const hasNightlyStrike = member.tonight_strike_log?.record_type === 'strike';
 
   const isNagNow = bucket === 'BEDTIME_NOW' || state.status === 'BEDTIME_GRACE' || state.status === 'OVERDUE_NAG_NOW';
 
@@ -345,7 +345,7 @@ export function MemberCard({
   // Secondary contextual status/action exists alongside the Nag Notif button
   const hasSecondaryNagAction = Boolean(
     isMetastrikeActive ||
-    isStrikeIssuedTonight ||
+    hasNightlyStrike ||
     state.status === 'BEDTIME_GRACE'
   );
 
@@ -569,6 +569,7 @@ export function MemberCard({
   const isSleeping = bucket === 'SLEEPING';
   const isWindingDown = bucket === 'WINDING_DOWN';
   const isGrace = state.status === 'BEDTIME_GRACE' || bucket === 'BEDTIME_GRACE';
+  const graceMinutesLeft = state.graceMinutesLeft ?? BEDTIME_GRACE_MINUTES;
   const roleLabel = member.role === 'owner' ? 'Owner' : member.role === 'moderator' || member.is_moderator ? 'Moderator' : null;
 
   let statusLabel = 'Awake';
@@ -578,7 +579,7 @@ export function MemberCard({
     statusLabel = isInBed ? 'In bed' : 'Sleeping';
   } else if (isNagNow) {
     statusLabel = isGrace
-      ? `${state.graceMinutesLeft || 5}m grace`
+      ? `${graceMinutesLeft}m grace`
       : `${Math.max(1, Math.floor(state.diffMinutes))}m overdue`;
     statusColor = 'text-status-coral';
     cardBorder = 'border-status-coral/40';
@@ -1066,7 +1067,7 @@ export function MemberCard({
                       </button>
                     )}
 
-                    {/* Contextual Secondary Status Pill: Grace / Strike Issued / Metastrike */}
+                    {/* Grace, recorded strike, or Metastrike protection */}
                     {isMetastrikeActive ? (
                       <div
                         className={`${isEligibleForNagNotif ? 'flex-1' : 'w-full'} min-w-0 h-9 min-h-[36px] flex items-center justify-center gap-1.5 rounded-xl border border-status-amber/40 bg-status-amber/15 px-2.5 text-xs font-semibold text-status-amber shadow-sm`}
@@ -1075,21 +1076,21 @@ export function MemberCard({
                         <Shield className="h-3.5 w-3.5 fill-status-amber/20 shrink-0" />
                         <span className="truncate">Protected by Metastrike</span>
                       </div>
-                    ) : isStrikeIssuedTonight ? (
+                    ) : hasNightlyStrike ? (
                       <div
                         className={`${isEligibleForNagNotif ? 'flex-1' : 'w-full'} min-w-0 h-9 min-h-[36px] flex items-center justify-center gap-1.5 rounded-xl border border-status-coral/40 bg-status-coral/15 px-2.5 text-xs font-semibold text-status-coral shadow-sm`}
-                        title="Automatic bedtime strike recorded for tonight."
+                        title="Bedtime strike recorded for tonight."
                       >
                         <Zap className="h-3.5 w-3.5 fill-status-coral shrink-0" />
-                        <span className="truncate">Strike Issued</span>
+                        <span className="truncate">Strike recorded</span>
                       </div>
                     ) : state.status === 'BEDTIME_GRACE' ? (
                       <div
                         className={`${isEligibleForNagNotif ? 'flex-1' : 'w-full'} min-w-0 h-9 min-h-[36px] flex items-center justify-center gap-1.5 rounded-xl border border-night-border bg-night-elevated px-2.5 text-xs text-cream-secondary shadow-sm`}
-                        title="5-minute grace period active."
+                        title={`${BEDTIME_GRACE_MINUTES}-minute grace period active.`}
                       >
                         <Clock className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">Grace: {state.graceMinutesLeft || 5}m left</span>
+                        <span className="truncate">Grace: {graceMinutesLeft}m left</span>
                       </div>
                     ) : null}
                   </div>
