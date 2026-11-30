@@ -319,7 +319,11 @@ self.addEventListener('notificationclick', function (event) {
             const launchUrl = journalLaunchUrl(rawUrl);
             if ('navigate' in client) {
               try {
-                if (await client.navigate(launchUrl)) return;
+                const navigatedClient = await client.navigate(launchUrl);
+                if (navigatedClient) {
+                  await navigatedClient.focus();
+                  return;
+                }
               } catch {
                 // If this window closed during delivery, open a fresh app entry point.
               }

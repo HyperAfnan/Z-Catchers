@@ -294,8 +294,9 @@ async function click({ action, url, windowClients }) {
 
 const appClient = (origin = 'https://app.test', { acknowledge = true } = {}) => ({
   url: origin + '/',
-  focus() { this.focused = true; },
-  navigate(url) { this.navigatedUrl = url; return Promise.resolve(this); },
+  events: [],
+  focus() { this.focused = true; this.events.push('focus'); },
+  navigate(url) { this.navigatedUrl = url; this.events.push('navigate'); return Promise.resolve(this); },
   postMessage(message, ports) {
     this.message = message;
     if (acknowledge) ports?.[0]?.postMessage({ type: 'OPEN_DISCORD_JOURNAL_ACK' });
@@ -428,8 +429,27 @@ const appClient = (origin = 'https://app.test', { acknowledge = true } = {}) => 
   });
   assert.equal(new URL(staleClient.navigatedUrl).searchParams.get('action'), 'open-journal', 'D16: a non-acknowledging receiver is navigated to the journal entry point');
   assert.equal(new URL(staleClient.navigatedUrl).searchParams.get('journal_url'), 'https://discord.com/channels/1/2', 'D16: the fallback preserves the validated journal URL');
-  assert.equal(staleClient.focused, undefined, 'D16: an unready app window is not reused');
+  assert.equal(staleClient.focused, true, 'D16: the successfully navigated stale client is focused');
+  assert.deepEqual(staleClient.events, ['navigate', 'focus'], 'D16: focus is awaited after successful navigation');
   assert.equal(result.opened.length, 0, 'D16: a navigable stale client is reused for fallback');
+}
+
+{
+  const staleClient = appClient('https://app.test', { acknowledge: false });
+  staleClient.navigate = function (url) {
+    this.navigatedUrl = url;
+    this.events.push('navigate');
+    return Promise.resolve(null);
+  };
+  const result = await click({
+    action: 'open_journal',
+    url: 'https://discord.com/channels/1/2',
+    windowClients: [staleClient],
+  });
+  assert.equal(result.opened.length, 1, 'D16: failed navigation falls back to clients.openWindow');
+  const launchUrl = new URL(result.opened[0]);
+  assert.equal(launchUrl.searchParams.get('action'), 'open-journal', 'D16: openWindow preserves the journal entry action');
+  assert.equal(launchUrl.searchParams.get('journal_url'), 'https://discord.com/channels/1/2', 'D16: openWindow preserves the validated journal URL');
 }
 
 assert.ok(swSource.includes('JOURNAL_RECEIVER_ACK_TIMEOUT_MS'), 'D17: the worker waits for a receiver acknowledgement');

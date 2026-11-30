@@ -146,10 +146,14 @@ const { openDiscordJournal } = await import('../src/lib/openDiscordJournal.ts');
 
 {
   const browser = createBrowser();
-  openDiscordJournal('https://discord.com/channels/1/2');
+  assert.equal(openDiscordJournal('https://discord.com/channels/1/2'), true, 'C8: handoff remains accepted so MemberCard cancels the native-link anchor');
   browser.fire('blur');
   browser.flushProbe();
-  assert.deepEqual(browser.assignLog, [], 'C8: a blur handoff suppresses the fallback');
+  assert.deepEqual(browser.assignLog, [], 'C8: an ambiguous blur defers rather than suppresses HTTPS recovery');
+  browser.fire('focus');
+  assert.deepEqual(browser.assignLog, ['https://discord.com/channels/1/2'], 'C8: focus recovery runs the pending canonical HTTPS fallback');
+  assert.ok(browser.removed.includes('blur'), 'C8: recovery removes the blur listener');
+  assert.ok(browser.removed.includes('focus'), 'C8: recovery removes the focus listener');
 }
 
 {
