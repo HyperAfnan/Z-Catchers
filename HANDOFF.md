@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-30T15:23:18.802Z
-> **Active working branch:** `codex/owner-metastrike-review` from `dev` at `c1cfc8b`. Implementation commit `96d2ac38923f9c811ef731805f7b33ba76fa95f9` on [PR #135](https://github.com/KrishJdev/Z-Catchers/pull/135).
-> **Verification:** TypeScript, all 56 `npm run test:unit` suites, and the production build passed locally on Node.js 22. The hosted disposable Supabase smoke test is pending.
+> **Last Updated:** 2026-11-30T17:27:46.000Z
+> **Active working branch:** `feat/discord-deeplinks` rebased onto `origin/feat/discord-deeplinks` (`ee8cb91`); implementation commit: `ddb3959` (`fix(pwa): harden Discord journal push handoff`).
+> **Verification:** `npx tsc --noEmit` passed; `npm run test:unit` passed (**58/58 suites**); `npm run build` passed; `node --check public/sw.js` and `git diff --check` passed. The build emitted a multiple-lockfile workspace-root warning and selected `/home/afnan/package-lock.json`. `npm ci` installed the lockfile dependencies and reported 2 audit findings (1 moderate, 1 high).
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -14,6 +14,24 @@
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
 ---
+
+## November 30 - CodeRabbit review follow-up for PR #137
+
+- Validated all 5 CodeRabbit review comments against the current code and issue #131 behavior; all 5 were actionable and fixed. Implementation and tests are committed as `9aafece` (`fix(pwa): harden Discord journal push handoff`).
+- `public/sw.js` now routes notification-body taps on valid journal links through the same `OPEN_DISCORD_JOURNAL` bridge as the `open_journal` action. For a cold start it opens the app entry point with an encoded `action=open-journal` and validated `journal_url`; `src/app/page.tsx` consumes and removes those parameters before handing off.
+- `src/lib/openDiscordJournal.ts` now uses a same-tab canonical HTTPS fallback after the Discord-scheme probe. The previous delayed `window.open` depended on user activation and could be blocked, especially after a service-worker message. If Discord opens, blur/visibility still suppresses the fallback.
+- `src/components/MemberCard.tsx` sets `keepalive: true` on the nag-assist POST so navigating to the journal does not cancel the recording request.
+- `src/lib/pushActions.ts` now requires the journal URL and removes only journal actions when it is empty or invalid; eligible `in_bed` actions remain. Updated all push call sites and covered invalid-URL combinations.
+- Updated `scripts/test-discord-deep-links.mjs` and `scripts/test-discord-journal-handoff.mjs` for body taps, cold starts, no-popup fallback, keepalive, and valid/invalid action URLs.
+- Files modified: `public/sw.js`, `src/app/page.tsx`, `src/lib/openDiscordJournal.ts`, `src/lib/pushActions.ts`, `src/components/MemberCard.tsx`, `src/lib/cronDispatcher.ts`, `src/app/api/members/nag-notif/route.ts`, `src/app/api/push/test/route.ts`, `scripts/test-discord-deep-links.mjs`, `scripts/test-discord-journal-handoff.mjs`, and `HANDOFF.md`.
+
+| Review item / milestone | Status | Result / next action |
+| --- | --- | --- |
+| PR #137 CodeRabbit comments (5/5) | DONE | Validated and fixed all five actionable findings; automated coverage passes. |
+| Discord journal deep links (#131) | IN PROGRESS | Run the iOS, Android, and desktop installed-app/manual push matrix before merge. |
+| PR #137 integration | IN PROGRESS | Review updated branch and hosted checks, then merge into `dev` when approved. |
+
+**Immediate next steps:** Verify notification body taps and `open_journal` actions on Android Chrome/PWA with Discord installed and absent; verify iOS Universal Link behavior and cold-start PWA handoff; confirm desktop scheme fallback. Then review and merge PR #137 into `dev`.
 
 ## November 28 - Push journal actions per notification audience
 
