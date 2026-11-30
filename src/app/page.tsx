@@ -27,6 +27,7 @@ import {
   clearAuthSession,
 } from '@/lib/pushClient';
 import type { Member } from '@/lib/db';
+import { openDiscordJournal } from '@/lib/openDiscordJournal';
 import {
   ShieldAlert,
   Sparkles,
@@ -656,6 +657,10 @@ export default function HomePage() {
     const handleSwMessage = (event: MessageEvent) => {
       if (event.data?.type === 'PUSH_DEVICE_CHANGED') {
         setIsPushEnabled(Boolean(event.data.active));
+      }
+      if (event.data?.type === 'OPEN_DISCORD_JOURNAL' && typeof event.data.canonical === 'string') {
+        openDiscordJournal(event.data.canonical);
+        return;
       }
       if (
         event.data?.action === 'in-bed' ||

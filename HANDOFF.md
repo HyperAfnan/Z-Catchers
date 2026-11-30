@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-27T10:30:43.392Z
-> **Active working branch:** `codex/mod-drawer-discord-handles` from `dev` at `75a038a`. Implementation commit `569eb94b4fc72171a404008c97b0c82b3a7f82c6`.
-> **Verification:** Local `npx tsc --noEmit --incremental false` and drawer, punishment screen and UI normalization tests passed. Two local database fixture suites returned 503 on both the base and feature trees. The managed Windows runner blocked a Next.js build directory write.
+> **Last Updated:** 2026-11-28T16:05:00.000Z
+> **Active working branch:** `feat/discord-deeplinks` from `origin/dev` at `9053748`. Changes are uncommitted.
+> **Verification:** `npx tsc --noEmit` passed, `npm run build` passed, `node --check public/sw.js` passed. `npm run test:unit` now runs **58 suites: 51 passed, 7 failed**. The clean `HEAD` baseline (`9053748`, verified in a detached worktree) runs **56 suites: 49 passed, 7 failed** with the identical failure set — `test-oauth-redirect-host-validation`, `test-push-and-cron`, `test-sleep-history-and-wakeup`, `test-strikes-system`, `test-strike-persistence-and-alias-reconciliation`, `test-wake-up-durability-and-times`, `test-cron-dispatcher`. Those seven are pre-existing and environmental (local fixture UUIDs rejected by PostgREST, OAuth host mode defaults), not caused by this branch. The two new suites pass: `test-discord-deep-links` and `test-discord-journal-handoff`. Every suite covering a touched file also passes individually: `test-compact-member-cards`, `test-profile-and-schedule-tab`, `test-moderation-drawer`, `test-phase1-pwa-push`, `test-push-worker-repair`, `test-nag-notifications`, `test-phase35-pwa-phone-robustness`. `npm run lint` is not configured in this repo (`next lint` opens the interactive ESLint setup prompt).
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -14,6 +14,58 @@
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
 ---
+
+## November 28 - Push journal actions per notification audience
+
+- Fixed push notifications resolving "Nag in Discord" to the app website instead of a journal. The service worker hardcoded one action set onto every notification and fell back to `url: '/'` (the dashboard) whenever a payload carried no journal URL; `src/app/api/push/test/route.ts` sent exactly that `'/'`.
+- Added `src/lib/pushActions.ts`. `pushActionsFor(kind)` is the single source of the action strings and the label now matches who receives the notification: personal wind-down, bedtime, and strike alerts get "Open My Journal", community nags get "Nag in Discord", and wake-up nags and test pushes get "Open My Journal". The test push targets the tester's own journal instead of `'/'`.
+- `public/sw.js` now renders `data.actions` verbatim with no fallback set and stores `data.url || ''` instead of `'/'`. A journal action with no valid URL focuses the app rather than silently opening the dashboard. Removed a stray `console.log(rawUrl)` left over from the journal deep-link work that logged member journal URLs to the device console.
+- Chrome renders at most two notification actions and iOS Safari renders one, so the primary action is always ordered first. Documented in `pushActions.ts`.
+- No automated suite was added at the time, consistent with the deferred-test decision on the journal deep links. That coverage now exists — see the milestone table below. The `test-phase35-pwa-phone-robustness` service-worker assertion was retargeted from "defines open_journal" to "renders actions from the payload and hardcodes no default".
+- Updated `src/lib/pushActions.ts` (new), `src/lib/pushServer.ts`, `src/lib/cronDispatcher.ts`, `src/app/api/members/nag-notif/route.ts`, `src/app/api/push/test/route.ts`, `public/sw.js`, `scripts/test-phase35-pwa-phone-robustness.mjs` and `HANDOFF.md`.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Push journal actions per audience | IN PROGRESS | Verify on a device with push enabled: test push, personal bedtime alert, community nag, and a member with an empty journal URL. Then open the PR into `dev`. |
+| Automated regression test | DONE | `scripts/test-discord-deep-links.mjs` covers `parseJournalUrl`, `pushActionsFor` (all six kinds), regex parity across the SW and the eight inline copies, the service worker `push` renderer, and every `notificationclick` branch. Registered in `scripts/run-tests.mjs`. |
+| Stale-notification back-compat | TODO | Notifications already sitting in a device tray carry the legacy `open_journal` id. The click handler still accepts it; confirm on a device that upgraded without clearing its tray. |
+
+## November 28 - Discord journal deep links (issue #131)
+
+- Journal affordances opened a new browser tab at `https://discord.com/channels/...`, which lands on Discord's web login wall on Android and inside the installed PWA. Every tap now hands off to the native app.
+- Added `src/lib/discordLinks.ts` with `parseJournalUrl` as the single source of truth for journal URLs. It accepts `discord.com`, `ptb.` and `canary.` hosts (the existing validation regexes already allow them) and emits a normalized canonical web URL plus the `discord://-/channels/{guild}/{channel}` app URL.
+- Added `src/lib/openDiscordJournal.ts`. iOS navigates to the canonical URL because Discord declares `discord.com/channels/*` in its `apple-app-site-association`, so iOS resolves the Universal Link itself with no error dialog when the app is missing. Every other platform fires the `discord://` scheme and, if the page never loses focus within 1200 ms, falls back to the canonical web URL.
+- Wired left-click interception into `MemberCard.tsx` (card and Details sheet), `SleepCalendarModal.tsx`, `ModDrawer.tsx` and the `MyScheduleModal.tsx` test link. The anchor keeps `href={canonical}` and `target="_blank"`, so middle-click, copy-link and keyboard activation still produce the web URL. The nag-assist POST still runs before the hand-off.
+- Push notifications now bridge to the page: `public/sw.js` posts `OPEN_DISCORD_JOURNAL` to a live app window instead of calling `openWindow` on the raw Discord URL, and `src/app/page.tsx` routes that message through `openDiscordJournal`. Push payloads still carry `https://`.
+- Known limitation: inside an installed iOS Home Screen web app, a cross-origin tap opens in the in-app browser, which does not always resolve Universal Links. The member still lands on the correct thread, just in the in-app browser rather than the app.
+- Updated `src/lib/discordLinks.ts` (new), `src/lib/openDiscordJournal.ts` (new), `src/components/MemberCard.tsx`, `src/components/SleepCalendarModal.tsx`, `src/components/ModDrawer.tsx`, `src/components/MyScheduleModal.tsx`, `public/sw.js`, `src/app/page.tsx`, `scripts/test-compact-member-cards.mjs`, `scripts/test-discord-deep-links.mjs` (new), `scripts/test-discord-journal-handoff.mjs` (new), `scripts/run-tests.mjs` and `HANDOFF.md`.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Discord journal deep links (issue #131) | IN PROGRESS | Verify on a desktop browser, an Android device and iOS Safari, then open the PR into `dev`. |
+| Automated regression test | DONE | `scripts/test-discord-journal-handoff.mjs` covers `openDiscordJournal` platform routing (SSR, iOS, iPadOS, Android, desktop, all probe outcomes), the four journal surfaces, nag-assist ordering, the page message bridge, and push payload plumbing. Registered in `scripts/run-tests.mjs`. |
+| Installed-device verification | TODO | On Android and desktop, confirm the app opens; with Discord absent, confirm the web thread loads with no dead tap. On iOS confirm no "cannot open page" dialog, and on iOS standalone PWA confirm the thread still renders in the in-app browser. |
+
+### Discord deep-link QA coverage (November 28)
+
+Two new suites, both passing and both registered in `scripts/run-tests.mjs`:
+
+- `scripts/test-discord-deep-links.mjs` — suites A/B/D/I: `parseJournalUrl` input matrix (17 criteria), regex parity between `discordLinks.ts`, `public/sw.js` and the eight inline `DISCORD_JOURNAL_REGEX` copies, `pushActionsFor` audience matrix (6 kinds × 10 criteria), the service worker `push` renderer (payload actions verbatim, `[]` when absent, `''` url), and all eight `notificationclick` branches via `runInNewContext`.
+- `scripts/test-discord-journal-handoff.mjs` — suites C/E/F/G/J: `openDiscordJournal` platform routing with stubbed `window`/`document`, the four-surface click wiring plus its `href`/`target`/`rel` fallback contract, nag-assist ordering and rollback, the page message bridge, and push payload plumbing across `push/test`, `nag-notif` and `cronDispatcher`.
+
+The full manual device matrix (iOS Safari, iOS Home-Screen PWA, Android Chrome with and without the app, Android PWA, desktop Chrome/Firefox/Safari, plus each push audience) is in the QA plan and still needs executing on hardware.
+
+**Open findings from QA (not fixed by the test work):**
+
+| ID | Severity | Finding |
+| --- | --- | --- |
+| D-F2 | High | The 1200 ms fallback calls `window.open` from a `setTimeout`, outside the user-activation stack. Chrome tolerates this; Safari may block it, turning the fallback into a dead tap when Discord is absent. Needs device confirmation. |
+| D-F3 | High | `handleJournalClick` fires the nag-assist `fetch` with `void` and no `keepalive`, then immediately `preventDefault()`s and (on iOS) `location.assign`s. Page teardown can abort the POST, so the nag is never recorded and the optimistic count rolls back. |
+| D-F7 | High | Tapping a notification **body** (no action) bypasses the handoff: `openJournalInApp` stays false, so the external branch calls `clients.openWindow(canonical)`. Every audience push carries a Discord `url`, so a body tap on Android hits the web login wall even with the app open. Only the `open_journal` action gets the handoff. |
+| D-F6 | Medium | The cold-start journal action (no live window) still opens the canonical web URL, so the Android login wall remains on that path. |
+| D-F4 | Low | `openDiscordJournal` has no cancellation handle; an unmount during the probe still fires `window.open`. |
+| D-F5 | Info | `parseJournalUrl` normalizes `ptb.`/`canary.` hosts to `discord.com`. Intentional and now asserted, so a future change is caught. |
+| D-F9 | Info | An empty-journal member's `community_nag` push carries `url: ''`, so a body tap focuses the app with no journal target. Fails safe, but worth an explicit device pass. |
 
 ## November 27 - Reviewed Metastrike intake and moderator identities
 

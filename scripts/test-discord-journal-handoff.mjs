@@ -1,0 +1,363 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { DateTime } from 'luxon';
+
+import { MemberCard } from '../src/components/MemberCard.tsx';
+import { computeMemberState } from '../src/lib/sleepEngine.ts';
+
+console.log('🧪 Discord journal handoff: platform routing, surfaces, payload plumbing\n');
+
+const root = process.cwd();
+const read = file => readFileSync(path.join(root, file), 'utf8');
+
+// ---------------------------------------------------------------------------
+// Suite C — openDiscordJournal platform routing
+// ---------------------------------------------------------------------------
+console.log('--- C. openDiscordJournal platform routing ---');
+
+const APP_HANDOFF_PROBE_MS = 1200;
+
+function createBrowser({ userAgent = 'Mozilla/5.0 (X11; Linux x86_64)', platform = 'Linux', maxTouchPoints = 0 } = {}) {
+  const listeners = new Map();
+  const timers = [];
+  const clickLog = [];
+  const windowOpenLog = [];
+  const assignLog = [];
+  const removed = [];
+
+  const anchor = {
+    href: '',
+    rel: '',
+    click() {
+      clickLog.push({ href: this.href, rel: this.rel });
+    },
+  };
+
+  const window = {
+    navigator: { userAgent, platform, maxTouchPoints },
+    addEventListener(name, listener) { listeners.set(name, listener); },
+    removeEventListener(name, listener) {
+      removed.push(name);
+      if (listeners.get(name) === listener) listeners.delete(name);
+    },
+    setTimeout(callback, delay) {
+      timers.push({ callback, delay });
+      return timers.length;
+    },
+    open(...args) { windowOpenLog.push(args); },
+    location: { assign(url) { assignLog.push(url); } },
+  };
+
+  const document = {
+    visibilityState: 'visible',
+    addEventListener(name, listener) { listeners.set('document:' + name, listener); },
+    removeEventListener(name, listener) {
+      removed.push('document:' + name);
+      if (listeners.get('document:' + name) === listener) listeners.delete('document:' + name);
+    },
+    createElement() { return anchor; },
+  };
+
+  globalThis.window = window;
+  globalThis.document = document;
+
+  return {
+    listeners, timers, clickLog, windowOpenLog, assignLog, removed, anchor,
+    fire(name) {
+      const listener = listeners.get(name) ?? listeners.get('document:' + name);
+      assert.ok(listener, `listener for ${name} is registered`);
+      listener();
+    },
+    hide() { document.visibilityState = 'hidden'; },
+    flushProbe() {
+      assert.equal(timers.length, 1, 'exactly one probe timer is scheduled');
+      assert.equal(timers[0].delay, APP_HANDOFF_PROBE_MS, 'probe waits 1200ms');
+      timers[0].callback();
+    },
+  };
+}
+
+// openDiscordJournal reads globals at call time, so a fresh module instance is
+// not required — but it is imported once and the globals are swapped per case.
+const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJournal.ts');
+
+{
+  delete globalThis.window;
+  assert.equal(openDiscordJournal('https://discord.com/channels/1/2'), false, 'C1: returns false without a window');
+  assert.equal(isIOS(), false, 'C1: isIOS is false during SSR');
+}
+
+{
+  const browser = createBrowser();
+  assert.equal(openDiscordJournal('https://evil.com/channels/1/2'), false, 'C2: invalid url returns false');
+  assert.equal(openDiscordJournal(''), false, 'C2: empty url returns false');
+  assert.equal(openDiscordJournal(null), false, 'C2: null url returns false');
+  assert.deepEqual(browser.clickLog, [], 'C2: invalid url does not click the app link');
+  assert.deepEqual(browser.assignLog, [], 'C2: invalid url does not navigate');
+  assert.equal(browser.timers.length, 0, 'C2: invalid url schedules no probe');
+}
+
+{
+  const browser = createBrowser({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148' });
+  assert.equal(isIOS(), true, 'C3: iPhone UA is iOS');
+  assert.equal(openDiscordJournal('https://canary.discord.com/channels/1/2/3'), true, 'C3: valid url returns true');
+  assert.deepEqual(browser.assignLog, ['https://discord.com/channels/1/2/3'], 'C3: iOS assigns the canonical url');
+  assert.deepEqual(browser.clickLog, [], 'C3: iOS never fires the discord:// scheme');
+  assert.equal(browser.timers.length, 0, 'C3: iOS needs no probe');
+}
+
+{
+  const browser = createBrowser({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 });
+  assert.equal(isIOS(), true, 'C4: iPadOS desktop UA with touch points is iOS');
+  assert.equal(openDiscordJournal('https://discord.com/channels/1/2'), true, 'C4: iPadOS returns true');
+  assert.deepEqual(browser.assignLog, ['https://discord.com/channels/1/2'], 'C4: iPadOS assigns the canonical url');
+}
+
+{
+  const browser = createBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36' });
+  assert.equal(isIOS(), false, 'C5: Android is not iOS');
+  assert.equal(openDiscordJournal('https://discord.com/channels/1/2/3'), true, 'C5: returns true');
+  assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2/3', rel: 'noopener noreferrer' }], 'C5/C12: Android fires discord:// with noopener');
+  assert.deepEqual(browser.assignLog, [], 'C5: Android never uses location.assign');
+  assert.equal(browser.timers.length, 1, 'C5: Android schedules the fallback probe');
+}
+
+{
+  const browser = createBrowser();
+  assert.equal(openDiscordJournal('https://discord.com/channels/1/2'), true, 'C6: desktop returns true');
+  assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2', rel: 'noopener noreferrer' }], 'C6: desktop fires discord://');
+}
+
+{
+  const browser = createBrowser();
+  openDiscordJournal('https://canary.discord.com/channels/1/2');
+  browser.flushProbe();
+  assert.deepEqual(
+    browser.windowOpenLog,
+    [['https://discord.com/channels/1/2', '_blank', 'noopener,noreferrer']],
+    'C7: the fallback opens the canonical web url in a new tab'
+  );
+  assert.ok(browser.removed.includes('blur'), 'C10: blur listener removed after the probe');
+  assert.ok(browser.removed.includes('document:visibilitychange'), 'C10: visibility listener removed after the probe');
+}
+
+{
+  const browser = createBrowser();
+  openDiscordJournal('https://discord.com/channels/1/2');
+  browser.fire('blur');
+  browser.flushProbe();
+  assert.deepEqual(browser.windowOpenLog, [], 'C8: a blur handoff suppresses the fallback');
+}
+
+{
+  const browser = createBrowser();
+  openDiscordJournal('https://discord.com/channels/1/2');
+  browser.hide();
+  browser.fire('document:visibilitychange');
+  browser.flushProbe();
+  assert.deepEqual(browser.windowOpenLog, [], 'C9: a hidden document suppresses the fallback');
+}
+
+{
+  const browser = createBrowser();
+  openDiscordJournal('https://discord.com/channels/1/2');
+  assert.equal(browser.timers.length, 1, 'C11: exactly one probe is scheduled per handoff');
+  browser.flushProbe();
+  assert.equal(browser.windowOpenLog.length, 1, 'C11: the probe opens the fallback exactly once');
+  assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2', rel: 'noopener noreferrer' }], 'C11: one app-scheme click per handoff');
+}
+
+console.log('✅ C: 12 criteria across SSR, iOS, iPadOS, Android, desktop, and probe outcomes.');
+
+// ---------------------------------------------------------------------------
+// Suite E — four-surface click wiring (SSR contract + source guards)
+// ---------------------------------------------------------------------------
+console.log('\n--- E. Four-surface journal wiring ---');
+
+const viewerTimezone = 'Asia/Kolkata';
+const baseMember = {
+  id: 'tokyo-fox',
+  discord_username: 'Tokyo Fox',
+  timezone: 'Asia/Tokyo',
+  bedtime_local: '22:00',
+  wake_time_local: '06:00',
+  journal_url: 'https://canary.discord.com/channels/123/456/789',
+  role: 'member',
+  streak_days: 0,
+};
+
+function renderMemberCard(instant, overrides = {}, props = {}) {
+  const target = { ...baseMember, ...overrides };
+  const state = computeMemberState(target, viewerTimezone, DateTime.fromISO(instant));
+  return renderToStaticMarkup(createElement(MemberCard, {
+    member: target,
+    currentMemberId: 'viewer',
+    state,
+    onToggleStar() {},
+    onOpenProfile() {},
+    onOpenPunishments() {},
+    ...props,
+  }));
+}
+
+{
+  const markup = renderMemberCard('2026-11-28T12:00:00Z');
+  const anchors = [...markup.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map(m => m[0]);
+  assert.equal(anchors.length, 1, 'E8: the compact card renders exactly one journal anchor');
+  assert.ok(anchors[0].includes(`href="${baseMember.journal_url}"`), 'E1: href is the stored journal url');
+  assert.match(anchors[0], /target="_blank" rel="noopener noreferrer"/, 'E2: target and rel are preserved');
+}
+
+const memberCardSource = read('src/components/MemberCard.tsx');
+assert.match(memberCardSource, /onClick=\{handleJournalClick\}/, 'E3: the compact card wires the journal handler');
+assert.match(memberCardSource, /const handleJournalClick = \(e: React\.MouseEvent<HTMLAnchorElement>\) => \{/, 'E4: handler signature');
+assert.match(memberCardSource, /if \(e\.button !== 0 \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| e\.altKey\) return;/, 'E5/E6: non-primary and modifier clicks bail out');
+assert.match(memberCardSource, /if \(openDiscordJournal\(member\.journal_url\)\) \{\s*e\.preventDefault\(\);\s*\}/, 'E4/E7: preventDefault only when the handoff succeeds');
+assert.match(memberCardSource, /\{journalLink\('min-w-0 self-stretch'\)\}/, 'E8: the compact card renders the shared journal link');
+assert.match(memberCardSource, /\{journalLink\('w-full'\)\}/, 'E8: the Details sheet renders the same shared journal link');
+
+const surfaceSources = {
+  'src/components/ModDrawer.tsx': /if \(e\.button !== 0 \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| e\.altKey\) return;\s*if \(openDiscordJournal\(member\.journal_url\)\) e\.preventDefault\(\);/,
+  'src/components/MyScheduleModal.tsx': /if \(e\.button !== 0 \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| e\.altKey\) return;\s*if \(openDiscordJournal\(journalUrl\.trim\(\)\)\) e\.preventDefault\(\);/,
+  'src/components/SleepCalendarModal.tsx': /if \(e\.button !== 0 \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| e\.altKey\) return;\s*if \(openDiscordJournal\(resolvedProfile\.journalUrl\)\) e\.preventDefault\(\);/,
+};
+for (const [file, pattern] of Object.entries(surfaceSources)) {
+  const source = read(file);
+  assert.match(source, /import \{ openDiscordJournal \} from '@\/lib\/openDiscordJournal';/, `E3: ${file} imports the handoff`);
+  assert.match(source, pattern, `E3–E7: ${file} guards the click and only prevents default on success`);
+  assert.match(source, /target="_blank"[\s\S]{0,120}rel="noopener noreferrer"/, `E2: ${file} keeps target and rel`);
+}
+
+assert.match(read('src/components/ModDrawer.tsx'), /\{DISCORD_JOURNAL_REGEX\.test\(member\.journal_url\) && \(/, 'E9: ModDrawer gates the anchor on a valid url');
+assert.match(read('src/components/SleepCalendarModal.tsx'), /\{DISCORD_JOURNAL_REGEX\.test\(resolvedProfile\.journalUrl\) && \(/, 'E9: SleepCalendar gates the anchor on a valid url');
+assert.match(read('src/components/MyScheduleModal.tsx'), /openDiscordJournal\(journalUrl\.trim\(\)\)/, 'E10: MyScheduleModal passes the trimmed url');
+console.log('✅ E: journal anchors keep the web fallback and only intercept a plain left click.');
+
+// ---------------------------------------------------------------------------
+// Suite F — nag-assist coupling
+// ---------------------------------------------------------------------------
+console.log('\n--- F. Nag-assist coupling ---');
+
+assert.match(
+  memberCardSource,
+  /if \(recordsJournalAssist\) \{\s*void handleNagJournalClick\(\);\s*\}/,
+  'F1/F3: the assist POST is started before the handoff'
+);
+assert.match(
+  memberCardSource,
+  /if \(openDiscordJournal\(member\.journal_url\)\) \{\s*e\.preventDefault\(\);\s*\}/,
+  'F3: the handoff runs after the nag call'
+);
+assert.match(
+  memberCardSource,
+  /const handleNagJournalClick = async \(\) => \{[\s\S]*fetch\('\/api\/members\/nag-assist'[\s\S]*body: JSON\.stringify\(\{ sleeper_id: member\.id \}\)/,
+  'F1: the assist request targets the sleeper'
+);
+assert.match(
+  memberCardSource,
+  /if \(!res\.ok\) \{[\s\S]*setHasNagged\(false\);[\s\S]*setLocalNagCount\(\(prev\) => Math\.max\(0, prev - 1\)\);/,
+  'F4: a failed assist rolls the optimistic state back'
+);
+assert.match(
+  memberCardSource,
+  /const recordsJournalAssist = !isViewer && !isSleeping && \(isNagNow \|\| isWindingDown\);/,
+  'F2: viewers and sleeping members never record an assist'
+);
+console.log('✅ F: assist recording is preserved and still precedes the handoff.');
+
+// ---------------------------------------------------------------------------
+// Suite G — page message bridge
+// ---------------------------------------------------------------------------
+console.log('\n--- G. Page message bridge ---');
+
+const pageSource = read('src/app/page.tsx');
+assert.match(
+  pageSource,
+  /if \(event\.data\?\.type === 'OPEN_DISCORD_JOURNAL' && typeof event\.data\.canonical === 'string'\) \{\s*openDiscordJournal\(event\.data\.canonical\);\s*return;\s*\}/,
+  'G1/G2: only a string canonical is routed, and the handler returns before the in-bed branch'
+);
+assert.ok(
+  pageSource.indexOf("type === 'OPEN_DISCORD_JOURNAL'") < pageSource.indexOf("event.data?.action === 'in-bed'"),
+  'G1: the journal branch is checked before the in-bed branch'
+);
+assert.match(pageSource, /if \(event\.data\?\.type === 'PUSH_DEVICE_CHANGED'\)/, 'G3: PUSH_DEVICE_CHANGED is still handled');
+assert.match(
+  pageSource,
+  /event\.data\?\.action === 'in-bed' \|\|[\s\S]{0,120}event\.data\.url\.includes\('action=in-bed'\)/,
+  'G4: NOTIFICATION_ACTION in-bed still enqueues a check-in'
+);
+assert.match(pageSource, /navigator\.serviceWorker\.removeEventListener\('message', handleSwMessage\)/, 'G5: the listener is cleaned up');
+console.log('✅ G: the service worker message is routed before the check-in branch and cleaned up.');
+
+// ---------------------------------------------------------------------------
+// Suite J — push payload plumbing
+// ---------------------------------------------------------------------------
+console.log('\n--- J. Push payload plumbing ---');
+
+const { pushActionsFor } = await import('../src/lib/pushActions.ts');
+
+{
+  const payload = {
+    title: 't',
+    body: 'b',
+    url: 'https://discord.com/channels/1/2',
+    actions: pushActionsFor('community_nag'),
+  };
+  const serialized = JSON.parse(JSON.stringify(payload));
+  assert.deepEqual(serialized.actions, payload.actions, 'J1: actions survive JSON serialization');
+  for (const kind of ['wind_down', 'bedtime_hit', 'community_nag', 'wake_nag', 'strike', 'test']) {
+    for (const action of pushActionsFor(kind)) {
+      assert.deepEqual(
+        Object.keys(action).sort(),
+        ['action', 'title'],
+        `J2: ${kind} actions are plain, JSON-safe objects`
+      );
+    }
+  }
+}
+
+const testPushSource = read('src/app/api/push/test/route.ts');
+assert.match(testPushSource, /\.select\('id, journal_url'\)/, 'J3: the test route loads the tester journal');
+assert.match(testPushSource, /const url = owner\.journal_url \|\| '';/, "J3: the test route falls back to '' and not '/'");
+assert.ok(!/const url = '\/'/.test(testPushSource), "J3: the test route never sends '/'");
+assert.match(testPushSource, /actions: pushActionsFor\('test'\)/, 'J3: the test route attaches test actions');
+
+const nagNotifSource = read('src/app/api/members/nag-notif/route.ts');
+assert.match(nagNotifSource, /url: targetMember\.journal_url,/, 'J4: the nag url is the sleeper journal with no "/" fallback');
+assert.ok(!nagNotifSource.includes("targetMember.journal_url || '/'"), "J4: the nag route dropped the '/' fallback");
+assert.match(
+  nagNotifSource,
+  /actions: pushActionsFor\(type === 'wake_up' \? 'wake_nag' : 'bedtime_hit'\)/,
+  'J4: wake-up nags differ from bedtime nags'
+);
+assert.match(nagNotifSource, /const \{ target_member_id, type = 'bedtime' \} = body;/, 'J4: an absent type defaults to bedtime');
+assert.match(nagNotifSource, /\.eq\('member_id', targetMember\.id\)/, 'J5: the push goes to the sleeper subscriptions');
+
+const cronSource = read('src/lib/cronDispatcher.ts');
+const cryptoKinds = {
+  wind_down: /actions: pushActionsFor\('wind_down'\)/,
+  bedtime_hit: /actions: pushActionsFor\('bedtime_hit'\)/,
+  community_nag: /actions: pushActionsFor\('community_nag'\)/,
+  strike: /actions: pushActionsFor\('strike'\)/,
+};
+for (const [kind, pattern] of Object.entries(cryptoKinds)) {
+  assert.match(cronSource, pattern, `J6: cron dispatcher attaches ${kind} actions`);
+}
+assert.equal((cronSource.match(/actions: pushActionsFor\(/g) || []).length, 4, 'J6: exactly four dispatches carry actions');
+assert.match(cronSource, /payload: \{ title: string; body: string; url\?: string; actions\?: PushAction\[\] \}/, 'J6: the deliverPush payload accepts actions');
+
+const swSource = read('public/sw.js');
+assert.match(swSource, /actions: Array\.isArray\(data\.actions\) \? data\.actions : \[\],/, 'J7: the SW renders payload actions verbatim');
+assert.match(swSource, /url: data\.url \|\| '',/, "J7: the SW stores '' rather than '/'");
+assert.ok(!swSource.includes('Nag in Discord'), 'J7: the SW hardcodes no default action label');
+
+const phase35Source = read('scripts/test-phase35-pwa-phone-robustness.mjs');
+assert.ok(phase35Source.includes('Array.isArray(data.actions)'), 'J8: the phase35 suite asserts payload-driven actions');
+assert.ok(phase35Source.includes("!swContent.includes('Nag in Discord')"), 'J8: the phase35 suite asserts no hardcoded label');
+console.log('✅ J: every push route attaches audience-appropriate actions and no route falls back to "/".');
+
+console.log('\n🎉 Discord journal handoff and payload plumbing suites passed.');

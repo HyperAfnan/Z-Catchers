@@ -237,27 +237,63 @@ self.addEventListener('push', function (event) {
 });
 
 // 5. Notification Click Handler & Deep-Linking (e.g., /?action=in-bed or Discord Journal)
+// Mirrors src/lib/discordLinks.ts — the service worker cannot import TS modules.
+const DISCORD_JOURNAL_PATTERN = /^https:\/\/(ptb\.|canary\.)?discord\.com\/channels\/\d+\/\d+(\/\d+)?$/;
+
+function isDiscordJournalUrl(url) {
+  return Boolean(url) && DISCORD_JOURNAL_PATTERN.test(url);
+}
+
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  const rawUrl = (event.notification.data && event.notification.data.url) || '/';
-  
+  const rawUrl = (event.notification.data && event.notification.data.url) || '';
+
   let targetActionUrl = rawUrl;
+  let openJournalInApp = false;
   if (event.action === 'in_bed') {
     targetActionUrl = '/?action=in-bed';
   } else if (event.action === 'open_journal') {
-    if (rawUrl && rawUrl.includes('discord.com')) {
+    if (isDiscordJournalUrl(rawUrl)) {
       targetActionUrl = rawUrl;
+      openJournalInApp = true;
+    } else {
+      // A journal action must never silently open the dashboard.
+      targetActionUrl = '';
     }
   }
 
-  const targetUrl = new URL(targetActionUrl, self.location.origin).href;
+  const targetUrl = targetActionUrl ? new URL(targetActionUrl, self.location.origin).href : '';
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-      const isExternal = !targetUrl.startsWith(self.location.origin);
+      const isExternal = Boolean(targetUrl) && !targetUrl.startsWith(self.location.origin);
       if (isExternal) {
+        // With a live app window, let the page run the platform-aware handoff
+        // (Universal Link on iOS, discord:// probe elsewhere).
+        for (const client of windowClients) {
+          if (openJournalInApp && client.url.includes(self.location.origin) && 'focus' in client) {
+            client.focus();
+            if ('postMessage' in client) {
+              client.postMessage({ type: 'OPEN_DISCORD_JOURNAL', canonical: rawUrl });
+            }
+            return;
+          }
+        }
         if (clients.openWindow) {
           return clients.openWindow(targetUrl);
+        }
+        return;
+      }
+
+      // No usable target (e.g. a journal action with no journal URL): focus the app if open.
+      if (!targetUrl) {
+        for (const client of windowClients) {
+          if (client.url.includes(self.location.origin) && 'focus' in client) {
+            client.focus();
+          }
+        }
+        if (windowClients.length === 0 && clients.openWindow) {
+          return clients.openWindow(self.location.origin);
         }
         return;
       }
