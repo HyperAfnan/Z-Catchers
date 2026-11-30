@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/db';
 import { sendPushNotification } from '@/lib/pushServer';
+import { pushActionsFor } from '@/lib/pushActions';
 import { getRequestSession } from '@/lib/auth';
 
 /**
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     }
 
     const { data: owner, error: ownerError } = await supabaseAdmin.from('members')
-      .select('id').eq('id', session.memberId).eq('discord_id', session.discordId).eq('is_active', true).maybeSingle();
+      .select('id, journal_url').eq('id', session.memberId).eq('discord_id', session.discordId).eq('is_active', true).maybeSingle();
     if (ownerError || !owner) {
       return NextResponse.json({ error: 'An active Discord profile is required.' }, { status: ownerError ? 503 : 403 });
     }
@@ -40,10 +41,10 @@ export async function POST(request: Request) {
       );
     }
 
-    // Fixed safe notification payload and same-origin URL (prevent arbitrary content injection)
+    // Fixed safe notification payload pointing at the tester's own journal
     const title = '🦊 Z Catchers: Test Bedtime Alert';
     const body = 'Success! Your Sleep Shield and push notifications are active.';
-    const url = '/';
+    const url = owner.journal_url || '';
 
     let delivered = 0;
     let failed = 0;
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
           title,
           body,
           url,
+          actions: pushActionsFor('test'),
         }
       );
 

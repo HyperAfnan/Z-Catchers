@@ -219,12 +219,11 @@ self.addEventListener('push', function (event) {
       vibrate: [200, 100, 200],
       tag: data.tag || 'zcatchers-alert',
       renotify: true,
-      actions: data.actions || [
-        { action: 'in_bed', title: "🛌 I'm in Bed" },
-        { action: 'open_journal', title: '💬 Nag in Discord' },
-      ],
+      // Actions come from the payload (src/lib/pushActions.ts). Never invent a
+      // default set here: the nag-journal button only belongs on community nags.
+      actions: Array.isArray(data.actions) ? data.actions : [],
       data: {
-        url: data.url || '/',
+        url: data.url || '',
         timestamp: Date.now(),
       },
     };

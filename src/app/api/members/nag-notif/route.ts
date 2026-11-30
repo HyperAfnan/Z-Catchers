@@ -4,6 +4,7 @@ import { getRequestSessionMemberId } from '@/lib/auth';
 import { DateTime } from 'luxon';
 import { computeMemberState, getNightScheduleDateTime, getSleepCycleDate, toValidLuxonZone } from '@/lib/sleepEngine';
 import { pushTtlBefore, sendPushNotification } from '@/lib/pushServer';
+import { pushActionsFor } from '@/lib/pushActions';
 
 /**
  * Request body for manual nag notifications.
@@ -308,8 +309,10 @@ export async function POST(request: Request) {
         {
           title: pushTitle,
           body: pushBody,
-          url: targetMember.journal_url || '/',
+          url: targetMember.journal_url,
           tag: pushTag,
+          // Recipient is the sleeper being nudged, so this is their own journal.
+          actions: pushActionsFor(type === 'wake_up' ? 'wake_nag' : 'bedtime_hit'),
         },
         ttl
       );
