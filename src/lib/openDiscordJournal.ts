@@ -40,6 +40,7 @@ export function openDiscordJournal(canonicalUrl: string): boolean {
   const onVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
       hiddenDuringProbe = true;
+      cleanup();
       return;
     }
     recoverAfterFocus();
@@ -56,7 +57,8 @@ export function openDiscordJournal(canonicalUrl: string): boolean {
 
   window.setTimeout(() => {
     probeElapsed = true;
-    if (hiddenDuringProbe || document.visibilityState !== 'visible') {
+    if (hiddenDuringProbe) return;
+    if (document.visibilityState !== 'visible') {
       cleanup();
       return;
     }

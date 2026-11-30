@@ -27,7 +27,6 @@ import {
   clearAuthSession,
 } from '@/lib/pushClient';
 import type { Member } from '@/lib/db';
-import { openDiscordJournal } from '@/lib/openDiscordJournal';
 import {
   ShieldAlert,
   Sparkles,
@@ -550,19 +549,6 @@ export default function HomePage() {
     setIsSleepShieldActive(Boolean(currentUser && hasRosterSleepShield(currentUser)));
   }, [currentUser, tick]);
 
-  // Cold-start push handoff: the service worker opens this app entry point with a validated journal URL.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('action') !== 'open-journal') return;
-
-    const journalUrl = url.searchParams.get('journal_url') || '';
-    url.searchParams.delete('action');
-    url.searchParams.delete('journal_url');
-    window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
-    openDiscordJournal(journalUrl);
-  }, []);
-
   // Deep-Link Action Handler: /?action=in-bed
   const processDeepLinkAction = useCallback(
     async (member: Member | null) => {
@@ -670,12 +656,6 @@ export default function HomePage() {
     const handleSwMessage = (event: MessageEvent) => {
       if (event.data?.type === 'PUSH_DEVICE_CHANGED') {
         setIsPushEnabled(Boolean(event.data.active));
-      }
-      if (event.data?.type === 'OPEN_DISCORD_JOURNAL' && typeof event.data.canonical === 'string') {
-        if (openDiscordJournal(event.data.canonical)) {
-          event.ports[0]?.postMessage({ type: 'OPEN_DISCORD_JOURNAL_ACK' });
-        }
-        return;
       }
       if (
         event.data?.action === 'in-bed' ||

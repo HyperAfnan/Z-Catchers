@@ -25,6 +25,7 @@ import {
   resolveActiveSleepCycleWindow,
 } from '@/lib/sleepEngine';
 import { toValidLuxonZone } from '@/lib/timezone';
+import { getDiscordJournalUrl } from '@/lib/discordJournal';
 import { pushTtlBefore, sendPushNotification } from '@/lib/pushServer';
 import { pushActionsFor, type PushAction } from '@/lib/pushActions';
 import { sendBedtimeDiscordWebhook, sendStrikeDiscordWebhook } from '@/lib/discordWebhook';
@@ -707,6 +708,7 @@ export async function executeNotificationDispatcher(options: {
     const { state, restedDuringQuietHours, alreadyInBed, hasWokeUpForLocalDate, localDate, sleeperNow, sleeperZone,
       yesterdayDate, hasYesterdayInBed, hasYesterdayWokeUp } = memberStates.get(member.id)!;
     const diff = state.diffMinutes;
+    const journalUrl = getDiscordJournalUrl(member.journal_url);
     const bedtime = resolveActiveSleepCycleWindow(member, nowUtc, alreadyInBed).bedtimeTimestamp;
     const bedtimeAlertDeadline = bedtime.plus({ minutes: 30 });
 
@@ -741,8 +743,8 @@ export async function executeNotificationDispatcher(options: {
           const sent = await deliverPush(sub, {
             title: '🕯️ Z Catchers: Wind-Down Time',
             body: `${remainingMinutes} ${remainingMinutes === 1 ? 'minute' : 'minutes'} until your bedtime (${state.formattedSleeperTime}). Start wrapping up!`,
-            url: member.journal_url,
-            actions: pushActionsFor('wind_down', member.journal_url),
+            url: journalUrl,
+            actions: pushActionsFor('wind_down', journalUrl),
           }, ttl);
           if (sent) {
             deliveredSubs.add(sub.id);
@@ -784,8 +786,8 @@ export async function executeNotificationDispatcher(options: {
           const sent = await deliverPush(sub, {
             title: "🌙 Time to Catch Some Z's!",
             body: `It's ${state.formattedSleeperTime}. Head to your Discord journal and check in for the night.`,
-            url: member.journal_url,
-            actions: pushActionsFor('bedtime_hit', member.journal_url),
+            url: journalUrl,
+            actions: pushActionsFor('bedtime_hit', journalUrl),
           }, ttl);
           if (sent) {
             deliveredSubs.add(sub.id);
@@ -829,8 +831,8 @@ export async function executeNotificationDispatcher(options: {
             const sent = await deliverPush(sub, {
               title: `🔔 Z Catchers Alert: ${member.discord_username}`,
               body: `It's ${member.discord_username}'s bedtime! Tap to jump into their Discord journal and tell them to sleep.`,
-              url: member.journal_url,
-              actions: pushActionsFor('community_nag', member.journal_url),
+              url: journalUrl,
+              actions: pushActionsFor('community_nag', journalUrl),
             }, ttl);
             if (sent) {
               deliveredSubs.add(sub.id);
@@ -979,8 +981,8 @@ export async function executeNotificationDispatcher(options: {
           const sent = await deliverPush(sub, {
             title: '⚠️ Z Catchers: Bedtime Strike Recorded',
             body: `You missed your scheduled bedtime check-in by ${BEDTIME_GRACE_MINUTES} minutes. A normal strike has been recorded. Open My Sleep to check your Metastrike options.`,
-            url: member.journal_url,
-            actions: pushActionsFor('strike', member.journal_url),
+            url: journalUrl,
+            actions: pushActionsFor('strike', journalUrl),
           }, ttl);
           if (sent) await recordCronLockDeliveredSub(lease, sub.id);
         }

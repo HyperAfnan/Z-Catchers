@@ -324,7 +324,7 @@ export async function POST(request: Request) {
           url: journalUrl || '',
           tag: pushTag,
           // Recipient is the sleeper being nudged, so this is their own journal.
-          actions: pushActionsFor(type === 'wake_up' ? 'wake_nag' : 'bedtime_hit', targetMember.journal_url),
+          actions: pushActionsFor(isWakeUpNag ? 'wake_nag' : 'bedtime_hit', journalUrl),
         },
         ttl
       );

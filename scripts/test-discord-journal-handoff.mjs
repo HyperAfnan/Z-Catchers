@@ -136,7 +136,7 @@ const { openDiscordJournal } = await import('../src/lib/openDiscordJournal.ts');
   browser.flushProbe();
   assert.deepEqual(
     browser.assignLog,
-    ['https://discord.com/channels/1/2'],
+    ['https://canary.discord.com/channels/1/2'],
     'C7: the fallback navigates to the canonical web url without opening a popup'
   );
   assert.deepEqual(browser.windowOpenLog, [], 'C7: fallback never relies on window.open');
@@ -163,6 +163,7 @@ const { openDiscordJournal } = await import('../src/lib/openDiscordJournal.ts');
   browser.fire('document:visibilitychange');
   browser.flushProbe();
   assert.deepEqual(browser.assignLog, [], 'C9: a hidden document suppresses the fallback');
+  assert.equal(browser.listeners.size, 0, 'C9: a hidden document also releases every probe listener');
 }
 
 {
@@ -279,16 +280,41 @@ console.log('✅ F: assist recording is preserved and still precedes the handoff
 console.log('\n--- G. Page message bridge ---');
 
 const pageSource = read('src/app/page.tsx');
-assert.match(
-  pageSource,
-  /if \(event\.data\?\.type === 'OPEN_DISCORD_JOURNAL' && typeof event\.data\.canonical === 'string'\) \{\s*if \(openDiscordJournal\(event\.data\.canonical\)\) \{\s*event\.ports\[0\]\?\.postMessage\(\{ type: 'OPEN_DISCORD_JOURNAL_ACK' \}\);\s*\}\s*return;\s*\}/,
-  'G1/G2: valid messages are handed off and acknowledged before returning'
-);
-assert.match(pageSource, /searchParams\.get\('action'\) !== 'open-journal'[\s\S]*journal_url[\s\S]*openDiscordJournal\(journalUrl\)/, 'G6: cold start validates and hands off the query journal URL');
-assert.ok(
-  pageSource.indexOf("type === 'OPEN_DISCORD_JOURNAL'") < pageSource.indexOf("event.data?.action === 'in-bed'"),
-  'G1: the journal branch is checked before the in-bed branch'
-);
+const layoutSource = read('src/app/layout.tsx');
+const handoffSource = read('src/components/DiscordJournalHandoff.tsx');
+assert.match(layoutSource, /<DiscordJournalHandoff \/>/, 'G1: handoff is available across app routes');
+assert.match(handoffSource, /event\.data\?\.type !== 'OPEN_DISCORD_JOURNAL'[\s\S]*handleNotificationJournal\(event\.data\.canonical, setJournal\)[\s\S]*OPEN_DISCORD_JOURNAL_ACK/);
+assert.match(handoffSource, /searchParams\.get\('action'\) === 'open-journal'[\s\S]*searchParams\.get\('journal_url'\)[\s\S]*handleNotificationJournal\(journalUrl, setJournal\)/);
+assert.match(handoffSource, /worker\.removeEventListener\('message', handleMessage\)/);
+assert.match(handoffSource, /<a href=\{journal\.appUrl\}[^>]*>\s*Open Discord\s*<\/a>/, 'G2: native recovery is a real clickable link');
+assert.match(handoffSource, /<a href=\{journal\.canonical\}[^>]*>\s*Open in browser\s*<\/a>/, 'G2: browser recovery is a real clickable link');
+
+const { handleNotificationJournal } = await import('../src/components/DiscordJournalHandoff.tsx');
+for (const { isStandalone, isActive, visibilityState, expected } of [
+  { isStandalone: true, isActive: false, visibilityState: 'visible', expected: [] },
+  { isStandalone: true, isActive: true, visibilityState: 'hidden', expected: [] },
+  { isStandalone: true, isActive: true, visibilityState: 'visible', expected: ['discord://-/channels/1/2/3'] },
+  { isStandalone: false, isActive: false, visibilityState: 'visible', expected: ['https://canary.discord.com/channels/1/2/3'] },
+]) {
+  const shown = [];
+  const assigned = [];
+  globalThis.window = {
+    navigator: { userActivation: { isActive } },
+    matchMedia: () => ({ matches: isStandalone }),
+    location: { assign(url) { assigned.push(url); } },
+  };
+  globalThis.document = { visibilityState };
+  try {
+    assert.equal(handleNotificationJournal('https://discord.com/channels/1', journal => shown.push(journal)), false);
+    assert.equal(handleNotificationJournal('https://canary.discord.com/channels/1/2/3', journal => shown.push(journal)), true);
+    assert.deepEqual(assigned, expected);
+    assert.equal(shown.length, isStandalone ? 1 : 0);
+    if (isStandalone) assert.equal(shown[0].canonical, 'https://canary.discord.com/channels/1/2/3');
+  } finally {
+    delete globalThis.window;
+    delete globalThis.document;
+  }
+}
 assert.match(pageSource, /if \(event\.data\?\.type === 'PUSH_DEVICE_CHANGED'\)/, 'G3: PUSH_DEVICE_CHANGED is still handled');
 assert.match(
   pageSource,
@@ -296,7 +322,7 @@ assert.match(
   'G4: NOTIFICATION_ACTION in-bed still enqueues a check-in'
 );
 assert.match(pageSource, /navigator\.serviceWorker\.removeEventListener\('message', handleSwMessage\)/, 'G5: the listener is cleaned up');
-console.log('✅ G: the service worker message is routed before the check-in branch and cleaned up.');
+console.log('✅ G: warm and cold notification links have the same activation-aware recovery.');
 
 // ---------------------------------------------------------------------------
 // Suite J — push payload plumbing
@@ -327,7 +353,7 @@ const { pushActionsFor } = await import('../src/lib/pushActions.ts');
 
 const testPushSource = read('src/app/api/push/test/route.ts');
 assert.match(testPushSource, /\.select\('id, journal_url'\)/, 'J3: the test route loads the tester journal');
-assert.match(testPushSource, /const url = owner\.journal_url \|\| '';/, "J3: the test route falls back to '' and not '/'");
+assert.match(testPushSource, /const url = getDiscordJournalUrl\(owner\.journal_url\);/, 'J3: the test route validates its push target');
 assert.ok(!/const url = '\/'/.test(testPushSource), "J3: the test route never sends '/'");
 assert.match(testPushSource, /actions: pushActionsFor\('test', url\)/, 'J3: the test route attaches test actions');
 
@@ -337,20 +363,22 @@ assert.match(nagNotifSource, /url: journalUrl \|\| '',/, "J4: the nag push uses 
 assert.ok(!nagNotifSource.includes("journalUrl || '/"), "J4: the nag route never falls back to the dashboard");
 assert.match(
   nagNotifSource,
-  /actions: pushActionsFor\(type === 'wake_up' \? 'wake_nag' : 'bedtime_hit', targetMember\.journal_url\)/,
+  /actions: pushActionsFor\(isWakeUpNag \? 'wake_nag' : 'bedtime_hit', journalUrl\)/,
   'J4: wake-up nags differ from bedtime nags'
 );
 assert.match(nagNotifSource, /const \{ target_member_id, type = 'bedtime' \} = body;/, 'J4: an absent type defaults to bedtime');
 assert.match(nagNotifSource, /\.eq\('member_id', targetMember\.id\)/, 'J5: the push goes to the sleeper subscriptions');
 
 const cronSource = read('src/lib/cronDispatcher.ts');
-const cryptoKinds = {
-  wind_down: /actions: pushActionsFor\('wind_down', member\.journal_url\)/,
-  bedtime_hit: /actions: pushActionsFor\('bedtime_hit', member\.journal_url\)/,
-  community_nag: /actions: pushActionsFor\('community_nag', member\.journal_url\)/,
-  strike: /actions: pushActionsFor\('strike', member\.journal_url\)/,
+assert.match(cronSource, /const journalUrl = getDiscordJournalUrl\(member\.journal_url\);/);
+assert.equal((cronSource.match(/url: journalUrl,/g) || []).length, 4, 'J6: all four cron payloads use the validated target');
+const cronKinds = {
+  wind_down: /actions: pushActionsFor\('wind_down', journalUrl\)/,
+  bedtime_hit: /actions: pushActionsFor\('bedtime_hit', journalUrl\)/,
+  community_nag: /actions: pushActionsFor\('community_nag', journalUrl\)/,
+  strike: /actions: pushActionsFor\('strike', journalUrl\)/,
 };
-for (const [kind, pattern] of Object.entries(cryptoKinds)) {
+for (const [kind, pattern] of Object.entries(cronKinds)) {
   assert.match(cronSource, pattern, `J6: cron dispatcher attaches ${kind} actions`);
 }
 assert.equal((cronSource.match(/actions: pushActionsFor\(/g) || []).length, 4, 'J6: exactly four dispatches carry actions');

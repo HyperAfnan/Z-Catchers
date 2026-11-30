@@ -237,11 +237,17 @@ self.addEventListener('push', function (event) {
 });
 
 // 5. Notification Click Handler & Deep-Linking (e.g., /?action=in-bed or Discord Journal)
-// Mirrors src/lib/discordLinks.ts — the service worker cannot import TS modules.
+// Mirrors src/lib/discordJournal.ts — the service worker cannot import TS modules.
 const DISCORD_JOURNAL_PATTERN = /^https:\/\/(ptb\.|canary\.)?discord\.com\/channels\/\d+\/\d+(\/\d+)?$/;
 
-function isDiscordJournalUrl(url) {
-  return Boolean(url) && DISCORD_JOURNAL_PATTERN.test(url);
+function sameOriginNotificationUrl(url) {
+  if (!url.startsWith('/') && !url.startsWith('https://') && !url.startsWith('http://')) return '';
+  try {
+    const target = new URL(url, self.location.origin);
+    return target.origin === self.location.origin ? target.href : '';
+  } catch {
+    return '';
+  }
 }
 
 const JOURNAL_RECEIVER_ACK_TIMEOUT_MS = 500;
@@ -281,99 +287,56 @@ function notifyJournalClient(client, canonical) {
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  const rawUrl = (event.notification.data && event.notification.data.url) || '';
-
-  let targetActionUrl = rawUrl;
-  let openJournalInApp = false;
-  if (event.action === 'in_bed') {
-    targetActionUrl = '/?action=in-bed';
-  } else if (event.action === 'open_journal') {
-    if (isDiscordJournalUrl(rawUrl)) {
-      targetActionUrl = rawUrl;
-      openJournalInApp = true;
-    } else {
-      // A journal action must never silently open the dashboard.
-      targetActionUrl = '';
-    }
-  } else if (isDiscordJournalUrl(rawUrl)) {
-    // The notification body is the primary activation path on platforms without action buttons.
-    targetActionUrl = rawUrl;
-    openJournalInApp = true;
-  }
-
-  const targetUrl = targetActionUrl ? new URL(targetActionUrl, self.location.origin).href : '';
+  const receivedUrl = event.notification.data?.url;
+  const rawUrl = typeof receivedUrl === 'string' ? receivedUrl.trim() : '';
+  const journalUrl = event.action !== 'in_bed' && DISCORD_JOURNAL_PATTERN.test(rawUrl) ? rawUrl : '';
+  const targetActionUrl = event.action === 'in_bed' ? '/?action=in-bed' : rawUrl;
+  const targetUrl = event.action === 'open_journal' ? '' : sameOriginNotificationUrl(targetActionUrl);
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
-      const isExternal = Boolean(targetUrl) && !targetUrl.startsWith(self.location.origin);
-      if (isExternal) {
-        // Acknowledged app windows run the Discord scheme probe and HTTPS fallback.
-        for (const client of windowClients) {
-          if (openJournalInApp && client.url.includes(self.location.origin) && 'focus' in client) {
-            const acknowledged = await notifyJournalClient(client, rawUrl);
-            if (acknowledged) {
-              client.focus();
+      const client = windowClients.find(windowClient =>
+        'focus' in windowClient && new URL(windowClient.url).origin === self.location.origin
+      );
+
+      if (journalUrl) {
+        const launchUrl = journalLaunchUrl(journalUrl);
+        if (client) {
+          try {
+            await client.focus();
+            if (await notifyJournalClient(client, journalUrl)) return;
+
+            const navigatedClient = await client.navigate?.(launchUrl);
+            if (navigatedClient) {
+              await navigatedClient.focus();
               return;
             }
-
-            const launchUrl = journalLaunchUrl(rawUrl);
-            if ('navigate' in client) {
-              try {
-                const navigatedClient = await client.navigate(launchUrl);
-                if (navigatedClient) {
-                  await navigatedClient.focus();
-                  return;
-                }
-              } catch {
-                // If this window closed during delivery, open a fresh app entry point.
-              }
-            }
-            if (clients.openWindow) return clients.openWindow(launchUrl);
-            return;
+          } catch {
+            // The client could have closed during delivery. Reopen the entry point.
           }
         }
-        if (clients.openWindow) {
-          if (openJournalInApp) return clients.openWindow(journalLaunchUrl(rawUrl));
-          return clients.openWindow(targetUrl);
-        }
-        return;
+        return clients.openWindow?.(launchUrl);
       }
 
-      // No usable target (e.g. a journal action with no journal URL): focus the app if open.
-      if (!targetUrl) {
-        for (const client of windowClients) {
-          if (client.url.includes(self.location.origin) && 'focus' in client) {
-            client.focus();
-          }
-        }
-        if (windowClients.length === 0 && clients.openWindow) {
-          return clients.openWindow(self.location.origin);
-        }
-        return;
-      }
-
-      // Check for existing open window client
-      for (const client of windowClients) {
-        if (client.url.includes(self.location.origin) && 'focus' in client) {
-          client.focus();
-          if ('navigate' in client) {
-            client.navigate(targetUrl);
-          }
-          if ('postMessage' in client) {
-            client.postMessage({
-              type: 'NOTIFICATION_ACTION',
-              url: targetUrl,
-              action: targetActionUrl.includes('action=in-bed') ? 'in-bed' : undefined,
-            });
-          }
+      if (client) {
+        try {
+          await client.focus();
+        } catch {
+          if (targetUrl) return clients.openWindow?.(targetUrl);
           return;
         }
+        if (!targetUrl) return;
+        client.navigate?.(targetUrl);
+        client.postMessage?.({
+          type: 'NOTIFICATION_ACTION',
+          url: targetUrl,
+          action: targetActionUrl.includes('action=in-bed') ? 'in-bed' : undefined,
+        });
+        return;
       }
 
-      // If no window is currently open, open a new window
-      if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
-      }
+      if (targetUrl) return clients.openWindow?.(targetUrl);
+      if (!event.action && !rawUrl) return clients.openWindow?.(self.location.origin);
     })
   );
 });

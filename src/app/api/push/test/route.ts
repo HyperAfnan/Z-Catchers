@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/db';
+import { getDiscordJournalUrl } from '@/lib/discordJournal';
 import { sendPushNotification } from '@/lib/pushServer';
 import { pushActionsFor } from '@/lib/pushActions';
 import { getRequestSession } from '@/lib/auth';
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     // Fixed safe notification payload pointing at the tester's own journal
     const title = '🦊 Z Catchers: Test Bedtime Alert';
     const body = 'Success! Your Sleep Shield and push notifications are active.';
-    const url = owner.journal_url || '';
+    const url = getDiscordJournalUrl(owner.journal_url);
 
     let delivered = 0;
     let failed = 0;
