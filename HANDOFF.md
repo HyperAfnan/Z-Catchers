@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-30T18:58:57Z
-> **Active working branch:** `feat/discord-deeplinks` tracking `origin/feat/discord-deeplinks`; merged PR target `KrishJdev/Z-Catchers:dev` at `eb2b75f` (`upstream/dev`); conflict-resolution merge commit `3a77435` is pushed.
-> **Verification:** After the latest CodeRabbit follow-ups, `npm run test:unit` passed (**58/58 suites**), `npm run build` passed, and `npx tsc --noEmit` passed. Build emitted the known multiple-lockfile workspace-root warning and selected `/home/afnan/package-lock.json`. GitHub reports PR #137 OPEN and MERGEABLE; the Vercel check is failing because deployment authorization is required.
+> **Last Updated:** 2026-11-30T19:17:10.137Z
+> **Active working branch:** `codex/pr-137-notification-fixes` on PR #137 head branch `feat/discord-deeplinks`. Verified implementation commit `0ccfe5a` builds on `083704e` and includes notification timing PRs #138 and #139 through `dev` at `eb2b75f`.
+> **Verification:** `npx tsc --noEmit`, `npm run test:unit` (58/58), `npm run build`, and a local Edge browser smoke test passed. Physical iOS and Android PWA checks are pending.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -14,6 +14,23 @@
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
 ---
+
+## December 1 - PR #137 notification journal fixes
+
+- Validate journal URLs at the cron, manual nag, and test push call sites. The service worker rejects malformed journal targets on notification body and action taps, including notifications delivered by an older version. Same-origin actions such as “I’m in Bed” keep their own route.
+- Focus a live client before sending the journal message and focus the recovered client after navigation. Fall back to opening the journal entry point if focus or recovery fails.
+- Installed PWAs now offer real “Open Discord” and “Open in browser” links for a notification handoff. When the browser provides page activation, the handoff also tries the Discord app immediately. Ordinary browsers navigate to the original validated HTTPS URL, including PTB and Canary hosts and message IDs.
+- Preserve the previous contributor fix that waits for focus after a bare blur. Release the probe listeners when the page becomes hidden during recovery.
+- Created `src/components/DiscordJournalHandoff.tsx`. Updated `public/sw.js`, `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/api/members/nag-notif/route.ts`, `src/app/api/push/test/route.ts`, `src/lib/cronDispatcher.ts`, `src/lib/discordJournal.ts`, `src/lib/discordLinks.ts`, `src/lib/openDiscordJournal.ts`, `scripts/test-discord-deep-links.mjs`, `scripts/test-discord-journal-handoff.mjs`, and `HANDOFF.md`.
+
+| Review item | Status | Result / next action |
+| --- | --- | --- |
+| Notification routing and fallback fixes | DONE | All 58 unit suites, TypeScript, the build and a local Edge smoke test passed. The Edge smoke test simulated installed mode and checked a trusted tap, exact HTTPS navigation, cold and warm handoff, and invalid target rejection. |
+| Physical Android and iOS checks for #131 | TODO | Use the installed PWA to exercise body and action taps while it is open, backgrounded, and closed. Confirm the native app opens the exact thread or message, then verify “Open in browser” with Discord absent. |
+
+**Immediate next steps**
+
+- Check PR #137’s hosted preview. If the fork deployment check requires authorization, use an authorized test preview for the installed-phone matrix before release.
 
 ## November 30 - CodeRabbit review follow-up for PR #137
 
