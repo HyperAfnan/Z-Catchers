@@ -1,7 +1,7 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-30T17:27:46.000Z
-> **Active working branch:** `feat/discord-deeplinks` rebased onto `origin/feat/discord-deeplinks` (`ee8cb91`); implementation commit: `ddb3959` (`fix(pwa): harden Discord journal push handoff`).
+> **Last Updated:** 2026-11-30T18:06:42.000Z
+> **Active working branch:** `feat/discord-deeplinks` tracking `origin/feat/discord-deeplinks`; latest implementation commit: `cacb338` (`fix(pwa): acknowledge journal push handoffs`).
 > **Verification:** `npx tsc --noEmit` passed; `npm run test:unit` passed (**58/58 suites**); `npm run build` passed; `node --check public/sw.js` and `git diff --check` passed. The build emitted a multiple-lockfile workspace-root warning and selected `/home/afnan/package-lock.json`. `npm ci` installed the lockfile dependencies and reported 2 audit findings (1 moderate, 1 high).
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
@@ -17,21 +17,23 @@
 
 ## November 30 - CodeRabbit review follow-up for PR #137
 
-- Validated all 5 CodeRabbit review comments against the current code and issue #131 behavior; all 5 were actionable and fixed. Implementation and tests are committed as `9aafece` (`fix(pwa): harden Discord journal push handoff`).
+- Validated the initial 5 and subsequent 2 CodeRabbit review comments against the current code and issue #131 behavior; all 7 code findings are addressed. The base implementation is committed as `ddb3959` (`fix(pwa): harden Discord journal push handoff`); the two newest findings are committed as `cacb338` (`fix(pwa): acknowledge journal push handoffs`).
 - `public/sw.js` now routes notification-body taps on valid journal links through the same `OPEN_DISCORD_JOURNAL` bridge as the `open_journal` action. For a cold start it opens the app entry point with an encoded `action=open-journal` and validated `journal_url`; `src/app/page.tsx` consumes and removes those parameters before handing off.
 - `src/lib/openDiscordJournal.ts` now uses a same-tab canonical HTTPS fallback after the Discord-scheme probe. The previous delayed `window.open` depended on user activation and could be blocked, especially after a service-worker message. If Discord opens, blur/visibility still suppresses the fallback.
 - `src/components/MemberCard.tsx` sets `keepalive: true` on the nag-assist POST so navigating to the journal does not cancel the recording request.
 - `src/lib/pushActions.ts` now requires the journal URL and removes only journal actions when it is empty or invalid; eligible `in_bed` actions remain. Updated all push call sites and covered invalid-URL combinations.
 - Updated `scripts/test-discord-deep-links.mjs` and `scripts/test-discord-journal-handoff.mjs` for body taps, cold starts, no-popup fallback, keepalive, and valid/invalid action URLs.
+- Follow-up review: `public/sw.js` now waits up to 500 ms for an `OPEN_DISCORD_JOURNAL_ACK` over `MessageChannel` before focusing/reusing a page. Missing acknowledgements navigate the client to the validated `action=open-journal` entry point, falling back to `clients.openWindow` if navigation fails. `src/app/page.tsx` acknowledges only after the journal helper accepts the message.
+- Follow-up review: `src/lib/openDiscordJournal.ts` now attempts the Discord app scheme on iOS as well as other platforms, then uses the canonical HTTPS thread after the 1200 ms probe if the page remains visible. Tests cover the simulated notification-click → page bridge → app-scheme → HTTPS fallback path and the unacknowledged-client route. Real iOS device verification is still required.
 - Files modified: `public/sw.js`, `src/app/page.tsx`, `src/lib/openDiscordJournal.ts`, `src/lib/pushActions.ts`, `src/components/MemberCard.tsx`, `src/lib/cronDispatcher.ts`, `src/app/api/members/nag-notif/route.ts`, `src/app/api/push/test/route.ts`, `scripts/test-discord-deep-links.mjs`, `scripts/test-discord-journal-handoff.mjs`, and `HANDOFF.md`.
 
 | Review item / milestone | Status | Result / next action |
 | --- | --- | --- |
-| PR #137 CodeRabbit comments (5/5) | DONE | Validated and fixed all five actionable findings; automated coverage passes. |
-| Discord journal deep links (#131) | IN PROGRESS | Run the iOS, Android, and desktop installed-app/manual push matrix before merge. |
+| PR #137 CodeRabbit findings (7/7 code fixes) | DONE | All findings are covered by regression tests; physical iOS verification remains in the manual matrix. |
+| Discord journal deep links (#131) | IN PROGRESS | Verify iOS app-scheme handoff and HTTPS fallback on device; also test a ready app client and a stale `/join` client. |
 | PR #137 integration | IN PROGRESS | Review updated branch and hosted checks, then merge into `dev` when approved. |
 
-**Immediate next steps:** Verify notification body taps and `open_journal` actions on Android Chrome/PWA with Discord installed and absent; verify iOS Universal Link behavior and cold-start PWA handoff; confirm desktop scheme fallback. Then review and merge PR #137 into `dev`.
+**Immediate next steps:** On iOS Safari and installed PWA, verify `discord://` opens Discord from both notification taps and cold-start handoffs, and that the canonical HTTPS thread opens when Discord is absent. Verify notification clicks reuse an acknowledging dashboard client and route a non-acknowledging `/join` or stale client through `action=open-journal`. Then review hosted checks and merge PR #137 into `dev`.
 
 ## November 28 - Push journal actions per notification audience
 
@@ -52,7 +54,7 @@
 
 - Journal affordances opened a new browser tab at `https://discord.com/channels/...`, which lands on Discord's web login wall on Android and inside the installed PWA. Every tap now hands off to the native app.
 - Added `src/lib/discordLinks.ts` with `parseJournalUrl` as the single source of truth for journal URLs. It accepts `discord.com`, `ptb.` and `canary.` hosts (the existing validation regexes already allow them) and emits a normalized canonical web URL plus the `discord://-/channels/{guild}/{channel}` app URL.
-- Added `src/lib/openDiscordJournal.ts`. iOS navigates to the canonical URL because Discord declares `discord.com/channels/*` in its `apple-app-site-association`, so iOS resolves the Universal Link itself with no error dialog when the app is missing. Every other platform fires the `discord://` scheme and, if the page never loses focus within 1200 ms, falls back to the canonical web URL.
+- Added `src/lib/openDiscordJournal.ts`. All platforms now attempt the `discord://` scheme and, if the page never loses focus within 1200 ms, fall back to the canonical web URL. This avoids relying on scripted HTTPS navigation to trigger an iOS Universal Link.
 - Wired left-click interception into `MemberCard.tsx` (card and Details sheet), `SleepCalendarModal.tsx`, `ModDrawer.tsx` and the `MyScheduleModal.tsx` test link. The anchor keeps `href={canonical}` and `target="_blank"`, so middle-click, copy-link and keyboard activation still produce the web URL. The nag-assist POST still runs before the hand-off.
 - Push notifications now bridge to the page: `public/sw.js` posts `OPEN_DISCORD_JOURNAL` to a live app window instead of calling `openWindow` on the raw Discord URL, and `src/app/page.tsx` routes that message through `openDiscordJournal`. Push payloads still carry `https://`.
 - Known limitation: inside an installed iOS Home Screen web app, a cross-origin tap opens in the in-app browser, which does not always resolve Universal Links. The member still lands on the correct thread, just in the in-app browser rather than the app.
