@@ -135,8 +135,9 @@ console.log(`✅ B3: ${legacyRegexFiles.length} inline regexes agree with the ca
 // ---------------------------------------------------------------------------
 console.log('\n--- I. pushActionsFor audience matrix ---');
 
-const ids = kind => pushActionsFor(kind).map(a => a.action);
-const titles = kind => pushActionsFor(kind).map(a => a.title);
+const validJournalUrl = 'https://discord.com/channels/1/2';
+const ids = kind => pushActionsFor(kind, validJournalUrl).map(a => a.action);
+const titles = kind => pushActionsFor(kind, validJournalUrl).map(a => a.title);
 
 assert.deepEqual(titles('wind_down'), ['🛌 I\'m in Bed', '📖 Open My Journal'], 'I1: wind_down labels');
 assert.deepEqual(ids('wind_down'), ['in_bed', 'open_journal'], 'I1: wind_down ids');
@@ -154,16 +155,23 @@ for (const kind of ['wake_nag', 'strike', 'test']) {
 
 const allKinds = ['wind_down', 'bedtime_hit', 'community_nag', 'wake_nag', 'strike', 'test'];
 for (const kind of allKinds) {
-  const actions = pushActionsFor(kind);
-  assert.ok(actions.length > 0, `I8: ${kind} returns a non-empty array`);
+  const actions = pushActionsFor(kind, validJournalUrl);
+  assert.ok(actions.length > 0, `I8: ${kind} returns a non-empty array for a valid journal`);
   assert.ok(actions.length <= 2, `I7: ${kind} fits the Chrome two-action cap`);
   for (const action of actions) {
     assert.ok(['in_bed', 'open_journal'].includes(action.action), `I9: ${kind} id is one the SW handles`);
     assert.equal(typeof action.title, 'string', `I2: ${kind} title is a string`);
   }
 }
-assert.equal(pushActionsFor('wind_down')[0].action, 'in_bed', 'I6: wind_down primary is in_bed first');
-assert.equal(pushActionsFor('community_nag')[0].title, '💬 Nag in Discord', 'I6: community_nag primary is the nag');
+assert.equal(pushActionsFor('wind_down', validJournalUrl)[0].action, 'in_bed', 'I6: wind_down primary is in_bed first');
+assert.equal(pushActionsFor('community_nag', validJournalUrl)[0].title, '💬 Nag in Discord', 'I6: community_nag primary is the nag');
+for (const invalidUrl of ['', 'https://evil.com/channels/1/2', null, undefined]) {
+  assert.deepEqual(pushActionsFor('wind_down', invalidUrl).map(action => action.action), ['in_bed'], 'I11: invalid journals preserve only the eligible in-bed action');
+  assert.deepEqual(pushActionsFor('bedtime_hit', invalidUrl).map(action => action.action), ['in_bed'], 'I11: invalid journals preserve in-bed on bedtime alerts');
+  for (const kind of ['community_nag', 'wake_nag', 'strike', 'test']) {
+    assert.deepEqual(pushActionsFor(kind, invalidUrl), [], `I11: ${kind} hides journal action for ${invalidUrl ?? 'missing url'}`);
+  }
+}
 
 for (const kind of ['wind_down', 'bedtime_hit', 'wake_nag', 'strike', 'test']) {
   assert.ok(
@@ -304,7 +312,12 @@ const appClient = (origin = 'https://app.test') => ({
     url: 'https://discord.com/channels/1/2',
     windowClients: [],
   });
-  assert.deepEqual(plain(result.opened), ['https://discord.com/channels/1/2'], 'D9: cold start opens the canonical web url');
+  assert.equal(result.opened.length, 1, 'D9: cold start opens the app entry point');
+  const launchUrl = new URL(result.opened[0]);
+  assert.equal(launchUrl.origin, 'https://app.test', 'D9: cold start stays on the app origin');
+  assert.equal(launchUrl.searchParams.get('action'), 'open-journal', 'D9: cold start carries the journal action');
+  assert.equal(launchUrl.searchParams.get('journal_url'), 'https://discord.com/channels/1/2', 'D9: cold start carries the validated journal URL');
+  assert.equal(result.opened[0].includes('https://discord.com/channels/1/2?'), false, 'D9: the journal URL is safely encoded as a query parameter');
 }
 
 {
@@ -351,16 +364,14 @@ const appClient = (origin = 'https://app.test') => ({
 }
 
 {
+  const client = appClient();
   const result = await click({
     action: undefined,
     url: 'https://discord.com/channels/1/2',
-    windowClients: [appClient()],
+    windowClients: [client],
   });
-  assert.deepEqual(
-    plain(result.opened),
-    ['https://discord.com/channels/1/2'],
-    'D15: a body tap on an external journal url bypasses the handoff (defect D-F7)'
-  );
+  assert.equal(result.opened.length, 0, 'D15: a body tap does not open the raw web url');
+  assert.equal(client.message?.type, 'OPEN_DISCORD_JOURNAL', 'D15: a body tap uses the journal handoff');
 }
 
 assert.ok(!/console\.log\(rawUrl\)/.test(swSource), 'D17: the stray rawUrl console.log is gone');

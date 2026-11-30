@@ -220,6 +220,7 @@ export function MemberCard({
         const res = await fetch('/api/members/nag-assist', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
           body: JSON.stringify({ sleeper_id: member.id }),
         });
         if (!res.ok) {

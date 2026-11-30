@@ -260,6 +260,10 @@ self.addEventListener('notificationclick', function (event) {
       // A journal action must never silently open the dashboard.
       targetActionUrl = '';
     }
+  } else if (isDiscordJournalUrl(rawUrl)) {
+    // The notification body is the primary activation path on platforms without action buttons.
+    targetActionUrl = rawUrl;
+    openJournalInApp = true;
   }
 
   const targetUrl = targetActionUrl ? new URL(targetActionUrl, self.location.origin).href : '';
@@ -280,6 +284,12 @@ self.addEventListener('notificationclick', function (event) {
           }
         }
         if (clients.openWindow) {
+          if (openJournalInApp) {
+            const launchUrl = new URL('/', self.location.origin);
+            launchUrl.searchParams.set('action', 'open-journal');
+            launchUrl.searchParams.set('journal_url', rawUrl);
+            return clients.openWindow(launchUrl.href);
+          }
           return clients.openWindow(targetUrl);
         }
         return;

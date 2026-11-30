@@ -137,10 +137,11 @@ const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJourna
   openDiscordJournal('https://canary.discord.com/channels/1/2');
   browser.flushProbe();
   assert.deepEqual(
-    browser.windowOpenLog,
-    [['https://discord.com/channels/1/2', '_blank', 'noopener,noreferrer']],
-    'C7: the fallback opens the canonical web url in a new tab'
+    browser.assignLog,
+    ['https://discord.com/channels/1/2'],
+    'C7: the fallback navigates to the canonical web url without opening a popup'
   );
+  assert.deepEqual(browser.windowOpenLog, [], 'C7: fallback never relies on window.open');
   assert.ok(browser.removed.includes('blur'), 'C10: blur listener removed after the probe');
   assert.ok(browser.removed.includes('document:visibilitychange'), 'C10: visibility listener removed after the probe');
 }
@@ -150,7 +151,7 @@ const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJourna
   openDiscordJournal('https://discord.com/channels/1/2');
   browser.fire('blur');
   browser.flushProbe();
-  assert.deepEqual(browser.windowOpenLog, [], 'C8: a blur handoff suppresses the fallback');
+  assert.deepEqual(browser.assignLog, [], 'C8: a blur handoff suppresses the fallback');
 }
 
 {
@@ -159,7 +160,7 @@ const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJourna
   browser.hide();
   browser.fire('document:visibilitychange');
   browser.flushProbe();
-  assert.deepEqual(browser.windowOpenLog, [], 'C9: a hidden document suppresses the fallback');
+  assert.deepEqual(browser.assignLog, [], 'C9: a hidden document suppresses the fallback');
 }
 
 {
@@ -167,7 +168,8 @@ const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJourna
   openDiscordJournal('https://discord.com/channels/1/2');
   assert.equal(browser.timers.length, 1, 'C11: exactly one probe is scheduled per handoff');
   browser.flushProbe();
-  assert.equal(browser.windowOpenLog.length, 1, 'C11: the probe opens the fallback exactly once');
+  assert.deepEqual(browser.assignLog, ['https://discord.com/channels/1/2'], 'C11: the probe navigates to the fallback exactly once');
+  assert.deepEqual(browser.windowOpenLog, [], 'C11: fallback does not invoke a popup');
   assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2', rel: 'noopener noreferrer' }], 'C11: one app-scheme click per handoff');
 }
 
@@ -254,7 +256,7 @@ assert.match(
 );
 assert.match(
   memberCardSource,
-  /const handleNagJournalClick = async \(\) => \{[\s\S]*fetch\('\/api\/members\/nag-assist'[\s\S]*body: JSON\.stringify\(\{ sleeper_id: member\.id \}\)/,
+  /const handleNagJournalClick = async \(\) => \{[\s\S]*fetch\('\/api\/members\/nag-assist'[\s\S]*keepalive: true,[\s\S]*body: JSON\.stringify\(\{ sleeper_id: member\.id \}\)/,
   'F1: the assist request targets the sleeper'
 );
 assert.match(
@@ -280,6 +282,7 @@ assert.match(
   /if \(event\.data\?\.type === 'OPEN_DISCORD_JOURNAL' && typeof event\.data\.canonical === 'string'\) \{\s*openDiscordJournal\(event\.data\.canonical\);\s*return;\s*\}/,
   'G1/G2: only a string canonical is routed, and the handler returns before the in-bed branch'
 );
+assert.match(pageSource, /searchParams\.get\('action'\) !== 'open-journal'[\s\S]*journal_url[\s\S]*openDiscordJournal\(journalUrl\)/, 'G6: cold start validates and hands off the query journal URL');
 assert.ok(
   pageSource.indexOf("type === 'OPEN_DISCORD_JOURNAL'") < pageSource.indexOf("event.data?.action === 'in-bed'"),
   'G1: the journal branch is checked before the in-bed branch'
@@ -305,12 +308,12 @@ const { pushActionsFor } = await import('../src/lib/pushActions.ts');
     title: 't',
     body: 'b',
     url: 'https://discord.com/channels/1/2',
-    actions: pushActionsFor('community_nag'),
+    actions: pushActionsFor('community_nag', 'https://discord.com/channels/1/2'),
   };
   const serialized = JSON.parse(JSON.stringify(payload));
   assert.deepEqual(serialized.actions, payload.actions, 'J1: actions survive JSON serialization');
   for (const kind of ['wind_down', 'bedtime_hit', 'community_nag', 'wake_nag', 'strike', 'test']) {
-    for (const action of pushActionsFor(kind)) {
+    for (const action of pushActionsFor(kind, payload.url)) {
       assert.deepEqual(
         Object.keys(action).sort(),
         ['action', 'title'],
@@ -324,14 +327,14 @@ const testPushSource = read('src/app/api/push/test/route.ts');
 assert.match(testPushSource, /\.select\('id, journal_url'\)/, 'J3: the test route loads the tester journal');
 assert.match(testPushSource, /const url = owner\.journal_url \|\| '';/, "J3: the test route falls back to '' and not '/'");
 assert.ok(!/const url = '\/'/.test(testPushSource), "J3: the test route never sends '/'");
-assert.match(testPushSource, /actions: pushActionsFor\('test'\)/, 'J3: the test route attaches test actions');
+assert.match(testPushSource, /actions: pushActionsFor\('test', url\)/, 'J3: the test route attaches test actions');
 
 const nagNotifSource = read('src/app/api/members/nag-notif/route.ts');
 assert.match(nagNotifSource, /url: targetMember\.journal_url,/, 'J4: the nag url is the sleeper journal with no "/" fallback');
 assert.ok(!nagNotifSource.includes("targetMember.journal_url || '/'"), "J4: the nag route dropped the '/' fallback");
 assert.match(
   nagNotifSource,
-  /actions: pushActionsFor\(type === 'wake_up' \? 'wake_nag' : 'bedtime_hit'\)/,
+  /actions: pushActionsFor\(type === 'wake_up' \? 'wake_nag' : 'bedtime_hit', targetMember\.journal_url\)/,
   'J4: wake-up nags differ from bedtime nags'
 );
 assert.match(nagNotifSource, /const \{ target_member_id, type = 'bedtime' \} = body;/, 'J4: an absent type defaults to bedtime');
@@ -339,10 +342,10 @@ assert.match(nagNotifSource, /\.eq\('member_id', targetMember\.id\)/, 'J5: the p
 
 const cronSource = read('src/lib/cronDispatcher.ts');
 const cryptoKinds = {
-  wind_down: /actions: pushActionsFor\('wind_down'\)/,
-  bedtime_hit: /actions: pushActionsFor\('bedtime_hit'\)/,
-  community_nag: /actions: pushActionsFor\('community_nag'\)/,
-  strike: /actions: pushActionsFor\('strike'\)/,
+  wind_down: /actions: pushActionsFor\('wind_down', member\.journal_url\)/,
+  bedtime_hit: /actions: pushActionsFor\('bedtime_hit', member\.journal_url\)/,
+  community_nag: /actions: pushActionsFor\('community_nag', member\.journal_url\)/,
+  strike: /actions: pushActionsFor\('strike', member\.journal_url\)/,
 };
 for (const [kind, pattern] of Object.entries(cryptoKinds)) {
   assert.match(cronSource, pattern, `J6: cron dispatcher attaches ${kind} actions`);

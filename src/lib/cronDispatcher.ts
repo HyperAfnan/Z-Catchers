@@ -732,7 +732,7 @@ export async function executeNotificationDispatcher(options: {
             title: '🕯️ Z Catchers: Wind-Down Time',
             body: `${remainingMinutes} ${remainingMinutes === 1 ? 'minute' : 'minutes'} until your bedtime (${state.formattedSleeperTime}). Start wrapping up!`,
             url: member.journal_url,
-            actions: pushActionsFor('wind_down'),
+            actions: pushActionsFor('wind_down', member.journal_url),
           }, ttl);
           if (sent) {
             deliveredSubs.add(sub.id);
@@ -775,7 +775,7 @@ export async function executeNotificationDispatcher(options: {
             title: "🌙 Time to Catch Some Z's!",
             body: `It's ${state.formattedSleeperTime}. Head to your Discord journal and check in for the night.`,
             url: member.journal_url,
-            actions: pushActionsFor('bedtime_hit'),
+            actions: pushActionsFor('bedtime_hit', member.journal_url),
           }, ttl);
           if (sent) {
             deliveredSubs.add(sub.id);
@@ -820,7 +820,7 @@ export async function executeNotificationDispatcher(options: {
               title: `🔔 Z Catchers Alert: ${member.discord_username}`,
               body: `It's ${member.discord_username}'s bedtime! Tap to jump into their Discord journal and tell them to sleep.`,
               url: member.journal_url,
-              actions: pushActionsFor('community_nag'),
+              actions: pushActionsFor('community_nag', member.journal_url),
             }, ttl);
             if (sent) {
               deliveredSubs.add(sub.id);
@@ -968,7 +968,7 @@ export async function executeNotificationDispatcher(options: {
             title: '⚠️ Z Catchers: Bedtime Strike Recorded',
             body: 'You missed your scheduled bedtime check-in by 10 minutes. A normal strike has been recorded. Open My Sleep to check your Metastrike options.',
             url: member.journal_url,
-            actions: pushActionsFor('strike'),
+            actions: pushActionsFor('strike', member.journal_url),
           }, ttl);
           if (sent) await recordCronLockDeliveredSub(lease, sub.id);
         }

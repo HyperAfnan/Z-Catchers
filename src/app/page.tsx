@@ -550,6 +550,19 @@ export default function HomePage() {
     setIsSleepShieldActive(Boolean(currentUser && hasRosterSleepShield(currentUser)));
   }, [currentUser, tick]);
 
+  // Cold-start push handoff: the service worker opens this app entry point with a validated journal URL.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('action') !== 'open-journal') return;
+
+    const journalUrl = url.searchParams.get('journal_url') || '';
+    url.searchParams.delete('action');
+    url.searchParams.delete('journal_url');
+    window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
+    openDiscordJournal(journalUrl);
+  }, []);
+
   // Deep-Link Action Handler: /?action=in-bed
   const processDeepLinkAction = useCallback(
     async (member: Member | null) => {

@@ -52,7 +52,9 @@ export function openDiscordJournal(canonicalUrl: string): boolean {
   window.setTimeout(() => {
     cleanup();
     if (handedOff || document.visibilityState !== 'visible') return;
-    window.open(parsed.canonical, '_blank', 'noopener,noreferrer');
+    // A timer callback has no reliable user activation (notably for SW messages),
+    // so use a same-tab HTTPS fallback instead of a popup that may be blocked.
+    window.location.assign(parsed.canonical);
   }, APP_HANDOFF_PROBE_MS);
 
   return true;

@@ -65,7 +65,7 @@ export async function POST(request: Request) {
           title,
           body,
           url,
-          actions: pushActionsFor('test'),
+          actions: pushActionsFor('test', url),
         }
       );
 
