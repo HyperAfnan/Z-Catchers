@@ -287,7 +287,7 @@ The Supabase service role calls `apply_nightly_strike` to change a nightly recor
 
 The request picker uses the server's Luxon sleep-cycle anchor and eligibility for the current cycle and three dates on either side. A past cycle requires a nightly strike. The request stores the cycle date, timezone and trimmed reason. A pending request reserves one slot in the cycle's local month. Withdrawal, decline and closure without use release the slot. Pending requests leave dispatcher protection and strike totals unchanged until approval.
 
-The review transaction rechecks live roles, the strike source and the month's quota. Approval before cutoff protects the night. Approval after a recorded strike replaces it and recalculates the earned month's strikes and tasks. If the dispatcher is still settling the night, review can be retried. A confirmed no-strike cycle closes without a charge. The shared calendar shows the dated strike and applied Metastrike. The shared roster shows protection status. Reasons and decisions remain private, and history reads use `Cache-Control: private, no-store`.
+The review transaction rechecks live roles, the strike source and the month's quota. Moderators can review Member and Owner requests. The Owner can review Member and Moderator requests. The staff queue, detail and decision exclude self-review. Approval before cutoff protects the night. Approval after a recorded strike replaces it and recalculates the earned month's strikes and tasks. If the dispatcher is still settling the night, review can be retried. A confirmed no-strike cycle closes without a charge. The shared calendar shows the dated strike and applied Metastrike. The shared roster shows protection status. Reasons and decisions remain private, and history reads use `Cache-Control: private, no-store`.
 
 #### 4. Punishment records and dated corrections
 
@@ -351,7 +351,7 @@ Resolves the active target bedtime and wake time for any given day in the member
 
 ### 3. Cross-Midnight Cycle Resolution (`resolveActiveSleepCycle`)
 Evaluates the member's current sleep cycle cleanly across midnight boundaries:
-1. **Yesterday's Cycle First:** Checks `sleeperNow.minus({ days: 1 })`. Resolves yesterday's cycle if `sleeperNow` falls within yesterday's active window (`yStart = bedtime - 180m` to `yEnd`):
+1. **Yesterday's Cycle First:** Checks `sleeperNow.minus({ days: 1 })`. Resolves yesterday's cycle if `sleeperNow` falls within yesterday's active window (`yStart = bedtime - 360m` to `yEnd`):
    * **Actively Checked-In Members (`effectiveInBed && !hasWokeUp`):** An open check-in remains in `SLEEPING` past scheduled `wake_time` until an explicit "Wake Up" action is logged, or until a 16-hour staleness safety cap (capped before today's wind-down, but never earlier than `wake_time`).
    * **Woken Members (`hasWokeUp`):** Retains yesterday's cycle for a 4-hour post-wake window (or until today's wind-down), remaining `AWAKE`.
    * **Unchecked-In Members (`!effectiveInBed`):** Yesterday's cycle terminates strictly at scheduled `wake_time` (`yEnd = wakeDateTime`), transitioning overdue members directly to `AWAKE` for the daytime without ever marking them asleep.

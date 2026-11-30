@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Member } from '@/lib/db';
-import { formatTime12h, type MemberState } from '@/lib/sleepEngine';
+import { EARLY_CHECK_IN_MINUTES, formatTime12h, type MemberState } from '@/lib/sleepEngine';
 import { formatGmtOffset } from '@/lib/timezone';
 import { openDiscordJournal } from '@/lib/openDiscordJournal';
 
@@ -1008,7 +1008,7 @@ export function MemberCard({
               {isViewer &&
                 !isInBed &&
                 bucket === 'AWAKE' &&
-                state.diffMinutes >= -180 &&
+                state.diffMinutes >= -EARLY_CHECK_IN_MINUTES &&
                 state.diffMinutes < -60 &&
                 onCheckIn && (
                   <button

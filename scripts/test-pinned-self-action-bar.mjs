@@ -32,7 +32,7 @@ function render(at, updates = {}, isCheckingIn = false) {
 }
 
 try {
-  for (const time of ['20:30', '22:30', '23:20']) {
+  for (const time of ['17:00', '18:00', '20:30', '22:30', '23:20']) {
     const html = render(`2026-11-21T${time}:00+05:30`);
     assert.match(html, /I’m in bed/);
     assert.doesNotMatch(html, /Enter wake time|Undo check-in/);
@@ -69,9 +69,15 @@ try {
     last_woke_up_at: '2026-11-22T06:25:00+05:30',
   });
   assert.match(woke, /Back to bed/);
+  const beforeEarlyWindow = render('2026-11-21T16:59:00+05:30');
+  assert.doesNotMatch(beforeEarlyWindow, /I’m in bed|<button/);
   const awake = render('2026-11-21T13:00:00+05:30');
   assert.doesNotMatch(awake, /I’m in bed|Undo check-in/);
   assert.doesNotMatch(awake, /<button/);
+
+  const afterMidnightBedtime = render('2026-11-21T20:14:00+05:30', { bedtime_local: '02:00' });
+  assert.match(afterMidnightBedtime, /Awake · Bedtime in 5h 46m<span[^>]*> · 2:00 AM<\/span>/);
+  assert.match(afterMidnightBedtime, /I’m in bed/);
 } finally {
   Settings.now = originalClock;
   cjsSettings.now = originalCjsClock;
