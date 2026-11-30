@@ -244,6 +244,41 @@ function isDiscordJournalUrl(url) {
   return Boolean(url) && DISCORD_JOURNAL_PATTERN.test(url);
 }
 
+const JOURNAL_RECEIVER_ACK_TIMEOUT_MS = 500;
+
+function journalLaunchUrl(journalUrl) {
+  const launchUrl = new URL('/', self.location.origin);
+  launchUrl.searchParams.set('action', 'open-journal');
+  launchUrl.searchParams.set('journal_url', journalUrl);
+  return launchUrl.href;
+}
+
+function notifyJournalClient(client, canonical) {
+  if (!('postMessage' in client)) return Promise.resolve(false);
+
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    let settled = false;
+    const finish = (acknowledged) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(acknowledged);
+    };
+    const timeout = setTimeout(() => finish(false), JOURNAL_RECEIVER_ACK_TIMEOUT_MS);
+    channel.port1.onmessage = (event) => {
+      finish(event.data?.type === 'OPEN_DISCORD_JOURNAL_ACK');
+    };
+
+    try {
+      client.postMessage({ type: 'OPEN_DISCORD_JOURNAL', canonical }, [channel.port2]);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
   const rawUrl = (event.notification.data && event.notification.data.url) || '';
@@ -269,27 +304,32 @@ self.addEventListener('notificationclick', function (event) {
   const targetUrl = targetActionUrl ? new URL(targetActionUrl, self.location.origin).href : '';
 
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
       const isExternal = Boolean(targetUrl) && !targetUrl.startsWith(self.location.origin);
       if (isExternal) {
-        // With a live app window, let the page run the platform-aware handoff
-        // (Universal Link on iOS, discord:// probe elsewhere).
+        // Acknowledged app windows run the Discord scheme probe and HTTPS fallback.
         for (const client of windowClients) {
           if (openJournalInApp && client.url.includes(self.location.origin) && 'focus' in client) {
-            client.focus();
-            if ('postMessage' in client) {
-              client.postMessage({ type: 'OPEN_DISCORD_JOURNAL', canonical: rawUrl });
+            const acknowledged = await notifyJournalClient(client, rawUrl);
+            if (acknowledged) {
+              client.focus();
+              return;
             }
+
+            const launchUrl = journalLaunchUrl(rawUrl);
+            if ('navigate' in client) {
+              try {
+                if (await client.navigate(launchUrl)) return;
+              } catch {
+                // If this window closed during delivery, open a fresh app entry point.
+              }
+            }
+            if (clients.openWindow) return clients.openWindow(launchUrl);
             return;
           }
         }
         if (clients.openWindow) {
-          if (openJournalInApp) {
-            const launchUrl = new URL('/', self.location.origin);
-            launchUrl.searchParams.set('action', 'open-journal');
-            launchUrl.searchParams.set('journal_url', rawUrl);
-            return clients.openWindow(launchUrl.href);
-          }
+          if (openJournalInApp) return clients.openWindow(journalLaunchUrl(rawUrl));
           return clients.openWindow(targetUrl);
         }
         return;

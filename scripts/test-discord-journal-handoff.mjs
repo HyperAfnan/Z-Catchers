@@ -83,12 +83,11 @@ function createBrowser({ userAgent = 'Mozilla/5.0 (X11; Linux x86_64)', platform
 
 // openDiscordJournal reads globals at call time, so a fresh module instance is
 // not required — but it is imported once and the globals are swapped per case.
-const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJournal.ts');
+const { openDiscordJournal } = await import('../src/lib/openDiscordJournal.ts');
 
 {
   delete globalThis.window;
   assert.equal(openDiscordJournal('https://discord.com/channels/1/2'), false, 'C1: returns false without a window');
-  assert.equal(isIOS(), false, 'C1: isIOS is false during SSR');
 }
 
 {
@@ -103,23 +102,22 @@ const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJourna
 
 {
   const browser = createBrowser({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148' });
-  assert.equal(isIOS(), true, 'C3: iPhone UA is iOS');
   assert.equal(openDiscordJournal('https://canary.discord.com/channels/1/2/3'), true, 'C3: valid url returns true');
-  assert.deepEqual(browser.assignLog, ['https://discord.com/channels/1/2/3'], 'C3: iOS assigns the canonical url');
-  assert.deepEqual(browser.clickLog, [], 'C3: iOS never fires the discord:// scheme');
-  assert.equal(browser.timers.length, 0, 'C3: iOS needs no probe');
+  assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2/3', rel: 'noopener noreferrer' }], 'C3: iOS prefers the Discord app scheme');
+  assert.deepEqual(browser.assignLog, [], 'C3: iOS waits for the native handoff probe before HTTPS fallback');
+  assert.equal(browser.timers.length, 1, 'C3: iOS schedules the canonical HTTPS fallback');
 }
 
 {
   const browser = createBrowser({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 });
-  assert.equal(isIOS(), true, 'C4: iPadOS desktop UA with touch points is iOS');
-  assert.equal(openDiscordJournal('https://discord.com/channels/1/2'), true, 'C4: iPadOS returns true');
-  assert.deepEqual(browser.assignLog, ['https://discord.com/channels/1/2'], 'C4: iPadOS assigns the canonical url');
+  assert.equal(openDiscordJournal('https://discord.com/channels/1/2'), true, 'C4: iPadOS routes the journal');
+  assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2', rel: 'noopener noreferrer' }], 'C4: iPadOS also prefers the Discord app scheme');
+  assert.equal(browser.timers.length, 1, 'C4: iPadOS retains the HTTPS fallback probe');
 }
 
 {
   const browser = createBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36' });
-  assert.equal(isIOS(), false, 'C5: Android is not iOS');
+
   assert.equal(openDiscordJournal('https://discord.com/channels/1/2/3'), true, 'C5: returns true');
   assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2/3', rel: 'noopener noreferrer' }], 'C5/C12: Android fires discord:// with noopener');
   assert.deepEqual(browser.assignLog, [], 'C5: Android never uses location.assign');
@@ -173,7 +171,7 @@ const { openDiscordJournal, isIOS } = await import('../src/lib/openDiscordJourna
   assert.deepEqual(browser.clickLog, [{ href: 'discord://-/channels/1/2', rel: 'noopener noreferrer' }], 'C11: one app-scheme click per handoff');
 }
 
-console.log('✅ C: 12 criteria across SSR, iOS, iPadOS, Android, desktop, and probe outcomes.');
+console.log('✅ C: platform routing across SSR, iOS, iPadOS, Android, desktop, and probe outcomes.');
 
 // ---------------------------------------------------------------------------
 // Suite E — four-surface click wiring (SSR contract + source guards)
@@ -279,8 +277,8 @@ console.log('\n--- G. Page message bridge ---');
 const pageSource = read('src/app/page.tsx');
 assert.match(
   pageSource,
-  /if \(event\.data\?\.type === 'OPEN_DISCORD_JOURNAL' && typeof event\.data\.canonical === 'string'\) \{\s*openDiscordJournal\(event\.data\.canonical\);\s*return;\s*\}/,
-  'G1/G2: only a string canonical is routed, and the handler returns before the in-bed branch'
+  /if \(event\.data\?\.type === 'OPEN_DISCORD_JOURNAL' && typeof event\.data\.canonical === 'string'\) \{\s*if \(openDiscordJournal\(event\.data\.canonical\)\) \{\s*event\.ports\[0\]\?\.postMessage\(\{ type: 'OPEN_DISCORD_JOURNAL_ACK' \}\);\s*\}\s*return;\s*\}/,
+  'G1/G2: valid messages are handed off and acknowledged before returning'
 );
 assert.match(pageSource, /searchParams\.get\('action'\) !== 'open-journal'[\s\S]*journal_url[\s\S]*openDiscordJournal\(journalUrl\)/, 'G6: cold start validates and hands off the query journal URL');
 assert.ok(

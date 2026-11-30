@@ -10,6 +10,7 @@ import {
   toDiscordAppUrl,
 } from '../src/lib/discordLinks.ts';
 import { pushActionsFor } from '../src/lib/pushActions.ts';
+import { openDiscordJournal } from '../src/lib/openDiscordJournal.ts';
 
 console.log('🧪 Discord journal deep links + push action audiences\n');
 
@@ -191,6 +192,13 @@ console.log('\n--- D. Service worker push + notificationclick ---');
 // them through JSON to avoid spurious deepStrictEqual prototype mismatches.
 const plain = value => JSON.parse(JSON.stringify(value));
 
+class TestMessageChannel {
+  constructor() {
+    this.port1 = { onmessage: null, close() {} };
+    this.port2 = { postMessage: data => this.port1.onmessage?.({ data }), close() {} };
+  }
+}
+
 function loadServiceWorker({ windowClients = [], origin = 'https://app.test' } = {}) {
   const listeners = new Map();
   const shown = [];
@@ -225,6 +233,7 @@ function loadServiceWorker({ windowClients = [], origin = 'https://app.test' } =
     fetch: async () => new Response('{}', { status: 200 }),
     Response,
     URL,
+    MessageChannel: TestMessageChannel,
     AbortController,
     setTimeout,
     clearTimeout,
@@ -283,11 +292,14 @@ async function click({ action, url, windowClients }) {
   return { ...harness, notification };
 }
 
-const appClient = (origin = 'https://app.test') => ({
+const appClient = (origin = 'https://app.test', { acknowledge = true } = {}) => ({
   url: origin + '/',
   focus() { this.focused = true; },
-  navigate(url) { this.navigatedUrl = url; },
-  postMessage(message) { this.message = message; },
+  navigate(url) { this.navigatedUrl = url; return Promise.resolve(this); },
+  postMessage(message, ports) {
+    this.message = message;
+    if (acknowledge) ports?.[0]?.postMessage({ type: 'OPEN_DISCORD_JOURNAL_ACK' });
+  },
 });
 
 {
@@ -304,6 +316,7 @@ const appClient = (origin = 'https://app.test') => ({
     canonical: 'https://discord.com/channels/1/2',
   }, 'D8/D16: message shape is exactly {type, canonical} with the raw payload url');
   assert.equal(result.opened.length, 0, 'D8: no openWindow when the page can run the handoff');
+  assert.equal(client.navigatedUrl, undefined, 'D8: an acknowledging receiver is reused without navigation');
 }
 
 {
@@ -364,7 +377,33 @@ const appClient = (origin = 'https://app.test') => ({
 }
 
 {
-  const client = appClient();
+  const schemeClicks = [];
+  const locationAssignments = [];
+  const listeners = new Map();
+  let fallback;
+  const anchor = { href: '', rel: '', click() { schemeClicks.push(this.href); } };
+  globalThis.window = {
+    navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+    location: { assign(url) { locationAssignments.push(url); } },
+    addEventListener(name, listener) { listeners.set(name, listener); },
+    removeEventListener(name) { listeners.delete(name); },
+    setTimeout(callback, delay) { assert.equal(delay, 1200); fallback = callback; },
+  };
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener(name, listener) { listeners.set(`document:${name}`, listener); },
+    removeEventListener(name) { listeners.delete(name); },
+    createElement() { return anchor; },
+  };
+
+  const client = {
+    ...appClient(),
+    postMessage(message, ports) {
+      this.message = message;
+      assert.ok(openDiscordJournal(message.canonical), 'D15: page bridge accepts the journal handoff');
+      ports?.[0]?.postMessage({ type: 'OPEN_DISCORD_JOURNAL_ACK' });
+    },
+  };
   const result = await click({
     action: undefined,
     url: 'https://discord.com/channels/1/2',
@@ -372,9 +411,29 @@ const appClient = (origin = 'https://app.test') => ({
   });
   assert.equal(result.opened.length, 0, 'D15: a body tap does not open the raw web url');
   assert.equal(client.message?.type, 'OPEN_DISCORD_JOURNAL', 'D15: a body tap uses the journal handoff');
+  assert.deepEqual(schemeClicks, ['discord://-/channels/1/2'], 'D15: iOS notification taps prefer the Discord app scheme');
+  assert.equal(client.focused, true, 'D15: receiver acknowledges before the client is focused');
+  fallback();
+  assert.deepEqual(locationAssignments, ['https://discord.com/channels/1/2'], 'D15: failed native handoff falls back to the canonical HTTPS thread');
+  delete globalThis.window;
+  delete globalThis.document;
 }
 
-assert.ok(!/console\.log\(rawUrl\)/.test(swSource), 'D17: the stray rawUrl console.log is gone');
+{
+  const staleClient = appClient('https://app.test', { acknowledge: false });
+  const result = await click({
+    action: 'open_journal',
+    url: 'https://discord.com/channels/1/2',
+    windowClients: [staleClient],
+  });
+  assert.equal(new URL(staleClient.navigatedUrl).searchParams.get('action'), 'open-journal', 'D16: a non-acknowledging receiver is navigated to the journal entry point');
+  assert.equal(new URL(staleClient.navigatedUrl).searchParams.get('journal_url'), 'https://discord.com/channels/1/2', 'D16: the fallback preserves the validated journal URL');
+  assert.equal(staleClient.focused, undefined, 'D16: an unready app window is not reused');
+  assert.equal(result.opened.length, 0, 'D16: a navigable stale client is reused for fallback');
+}
+
+assert.ok(swSource.includes('JOURNAL_RECEIVER_ACK_TIMEOUT_MS'), 'D17: the worker waits for a receiver acknowledgement');
+assert.ok(!/console\.log\(rawUrl\)/.test(swSource), 'D18: the stray rawUrl console.log is gone');
 console.log('✅ D: push renders payload actions verbatim; click covers all eight branches.');
 
 console.log('\n🎉 Discord deep-link and push-action suites passed.');

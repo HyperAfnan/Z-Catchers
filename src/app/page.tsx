@@ -672,7 +672,9 @@ export default function HomePage() {
         setIsPushEnabled(Boolean(event.data.active));
       }
       if (event.data?.type === 'OPEN_DISCORD_JOURNAL' && typeof event.data.canonical === 'string') {
-        openDiscordJournal(event.data.canonical);
+        if (openDiscordJournal(event.data.canonical)) {
+          event.ports[0]?.postMessage({ type: 'OPEN_DISCORD_JOURNAL_ACK' });
+        }
         return;
       }
       if (
