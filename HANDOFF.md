@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-30T18:14:08Z
-> **Active working branch:** `feat/discord-deeplinks` tracking `origin/feat/discord-deeplinks`; review baseline HEAD: `398d573` (`docs(handoff): record journal receiver fixes`); latest journal handoff code fix: `cacb338` (`fix(pwa): acknowledge journal push handoffs`).
-> **Verification:** `npx tsc --noEmit` passed; `npm run test:unit` passed (**58/58 suites**, rerun for this follow-up); `npm run build` passed; `node --check public/sw.js` and `git diff --check` passed. The build emitted a multiple-lockfile workspace-root warning and selected `/home/afnan/package-lock.json`. `npm ci` installed the lockfile dependencies and reported 2 audit findings (1 moderate, 1 high).
+> **Last Updated:** 2026-11-30T18:40:18Z
+> **Active working branch:** `feat/discord-deeplinks` tracking `origin/feat/discord-deeplinks`; merged PR target `KrishJdev/Z-Catchers:dev` at `eb2b75f` (`upstream/dev`) into feature tip `cd7edce`.
+> **Verification:** After conflict resolution, `npm run test:unit` passed (**58/58 suites**), `npm run build` passed, and `npx tsc --noEmit` passed. Build emitted the known multiple-lockfile workspace-root warning and selected `/home/afnan/package-lock.json`. CRLF-aware staged and unstaged whitespace checks passed with `core.whitespace=cr-at-eol`.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -27,15 +27,19 @@
 - Follow-up review: `src/lib/openDiscordJournal.ts` now attempts the Discord app scheme on iOS as well as other platforms, then uses the canonical HTTPS thread after the 1200 ms probe if the page remains visible. Tests cover the simulated notification-click → page bridge → app-scheme → HTTPS fallback path and the unacknowledged-client route. Real iOS device verification is still required.
 - Revalidated the repeated cold-start finding at `public/sw.js`: it is already satisfied. With no window clients, the worker opens an app-origin `action=open-journal` URL carrying the validated journal target; `src/app/page.tsx` consumes it and invokes the existing platform-aware handoff. D9 in `scripts/test-discord-deep-links.mjs` asserts the cold-start URL and journal target, while `scripts/test-discord-journal-handoff.mjs` covers the page bridge and HTTPS fallback. No runtime code change was needed.
 - This follow-up reran `npm run test:unit` (58/58 passed) and `npx tsc --noEmit` (passed). The repository was clean at review baseline `398d573`; only this handoff entry is changed for the repeated comment.
+- Resolved PR #137 merge conflicts by merging parent `dev` at `eb2b75f` into `feat/discord-deeplinks`. Kept the CodeRabbit/journal review handoff alongside the upstream notification timing Phase 1/2 records. In `src/app/api/members/nag-notif/route.ts`, retained upstream URL validation while using `''` rather than `'/'` for a missing journal, so a notification cannot silently open the dashboard. In `src/components/MemberCard.tsx`, kept upstream's valid-journal guard together with the PR's native Discord handoff and nag-assist behavior. Updated `scripts/test-discord-journal-handoff.mjs` J4 to assert the validated URL and safe empty fallback.
+- Merge conflict files resolved: `HANDOFF.md`, `src/app/api/members/nag-notif/route.ts`, and `src/components/MemberCard.tsx`. The merge also retains upstream's notification timing changes and tests documented in the Phase 1/2 handoff entries.
+- Post-merge validation: `npm run test:unit` passed (58/58), `npm run build` passed, and `npx tsc --noEmit` passed. The resolved branch includes the parent `dev` snapshot at `eb2b75f`; review hosted checks after the merge commit is pushed.
 - Files modified for the original review fixes: `public/sw.js`, `src/app/page.tsx`, `src/lib/openDiscordJournal.ts`, `src/lib/pushActions.ts`, `src/components/MemberCard.tsx`, `src/lib/cronDispatcher.ts`, `src/app/api/members/nag-notif/route.ts`, `src/app/api/push/test/route.ts`, `scripts/test-discord-deep-links.mjs`, `scripts/test-discord-journal-handoff.mjs`, and `HANDOFF.md`.
 
 | Review item / milestone | Status | Result / next action |
 | --- | --- | --- |
 | PR #137 CodeRabbit findings (7/7 code fixes) | DONE | All findings are covered by regression tests; the repeated cold-start comment is already covered by D9 and required no source change. Physical iOS verification remains in the manual matrix. |
 | Discord journal deep links (#131) | IN PROGRESS | Verify iOS app-scheme handoff and HTTPS fallback on device; also test a ready app client and a stale `/join` client. |
-| PR #137 integration | IN PROGRESS | Review updated branch and hosted checks, then merge into `dev` when approved. |
+| PR #137 merge conflicts | DONE | Merged parent `dev` at `eb2b75f`; resolved three content conflicts, with unit tests, build, and typecheck passing. Push the merge commit and confirm hosted checks. |
+| PR #137 integration | IN PROGRESS | Verify hosted checks and complete the iOS journal-handoff device matrix, then merge into `dev` when approved. |
 
-**Immediate next steps:** On iOS Safari and installed PWA, verify `discord://` opens Discord from both notification taps and cold-start handoffs, and that the canonical HTTPS thread opens when Discord is absent. Verify notification clicks reuse an acknowledging dashboard client and route a non-acknowledging `/join` or stale client through `action=open-journal`. Then review hosted checks and merge PR #137 into `dev`.
+**Immediate next steps:** Push the conflict-resolution merge commit to the PR branch and review hosted checks. On iOS Safari and installed PWA, verify `discord://` opens Discord from both notification taps and cold-start handoffs, and that the canonical HTTPS thread opens when Discord is absent. Verify notification clicks reuse an acknowledging dashboard client and route a non-acknowledging `/join` or stale client through `action=open-journal`; then merge PR #137 into `dev` when approved.
 
 ## November 28 - Push journal actions per notification audience
 
@@ -88,6 +92,31 @@ The full manual device matrix (iOS Safari, iOS Home-Screen PWA, Android Chrome w
 | D-F4 | Low | `openDiscordJournal` has no cancellation handle; an unmount during the probe still fires `window.open`. |
 | D-F5 | Info | `parseJournalUrl` normalizes `ptb.`/`canary.` hosts to `discord.com`. Intentional and now asserted, so a future change is caught. |
 | D-F9 | Info | An empty-journal member's `community_nag` push carries `url: ''`, so a body tap focuses the app with no journal target. Fails safe, but worth an explicit device pass. |
+## November 30 - Notification timing phase 2
+
+- Manual bedtime nags open an hour before the recipient’s scheduled bedtime. Pushes round the remaining minutes up at send time, show their local bedtime, and stop queuing at bedtime. The details panel offers the Discord journal when no push device is available.
+- Bedtime and wake-up reminders use one five-minute claim per sender, recipient, and sleep cycle. The migration accounts for existing stage claims, and failed-send cleanup is guarded by the claim timestamp. The card uses a shared browser timer and the server’s remaining seconds.
+- Updated `src/app/api/members/nag-notif/route.ts`, `src/components/MemberCard.tsx`, `src/lib/sleepEngine.ts`, and `supabase/schema.sql`. Added `src/lib/discordJournal.ts` and `supabase/migrations/20261206_manual_nag_cooldown.sql`.
+- Extended `scripts/test-nag-notifications.mjs`, `scripts/test-wake-up-nag.mjs`, `scripts/test-dispatch-recovery.mjs`, `scripts/test-nightly-strike-transaction.mjs`, and `scripts/test-dispatcher-ci.mjs`. Updated `PROJECT_SPEC.md`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, and `HANDOFF.md`.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Phase 2 manual nags and optional improvements | DONE | Covered by route, database, and browser checks. |
+| Phase 2 integration into dev | IN PROGRESS | Review the feature PR and its build and Supabase dispatcher checks, then merge into `dev`. |
+| Phase 2 deployment | TODO | Apply `20261206_manual_nag_cooldown.sql` to the target Supabase database before deploying the app. Verify a reminder on a subscribed physical device and confirm retries across bedtime respect the shared cooldown. |
+
+## November 30 - Notification timing phase 1
+
+- The card and dispatcher share a 10-minute cutoff. At bedtime, the card shows 10 minutes left. At +5:00 it shows five and at +9:59 it shows one. At +10:00 it shows overdue. Details shows **Strike recorded** once the roster includes the nightly record.
+- Aligned the roster clock to the next 30-second boundary. Current-cycle evaluation, catch-up, the strike write, and reviewed Metastrike cutoff calculations use the shared cutoff.
+- Updated `src/app/page.tsx`, `src/components/MemberCard.tsx`, `src/lib/sleepEngine.ts`, `src/lib/cronDispatcher.ts`, `src/lib/strikes.ts`, `src/lib/metastrikes.ts`, `PROJECT_SPEC.md`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, and `HANDOFF.md`.
+- Extended `scripts/test-compact-member-cards.mjs`, `scripts/test-cron-dispatcher.mjs`, `scripts/test-strikes-system.mjs`, and `scripts/test-metastrike-overflow-fix.mjs`. Coverage includes repeated dispatch, cross-midnight catch-up, a check-in at +9:59, and an approved Metastrike.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Phase 1 grace countdown and strike deadline | DONE | Review the feature PR against `dev`. |
+| Phase 1 integration | DONE | [PR #138](https://github.com/KrishJdev/Z-Catchers/pull/138) merged into `dev` at `2ff42d5`. |
+
 ## November 30 - Owner Metastrike requests
 
 - The Owner can submit through the existing member flow when Metastrike intake is open. Moderators see those requests in **Mod Panel → Metastrikes** and can approve or decline them. The Owner continues reviewing Moderator requests, and self-review is blocked.

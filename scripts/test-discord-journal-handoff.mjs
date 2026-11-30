@@ -328,8 +328,9 @@ assert.ok(!/const url = '\/'/.test(testPushSource), "J3: the test route never se
 assert.match(testPushSource, /actions: pushActionsFor\('test', url\)/, 'J3: the test route attaches test actions');
 
 const nagNotifSource = read('src/app/api/members/nag-notif/route.ts');
-assert.match(nagNotifSource, /url: targetMember\.journal_url,/, 'J4: the nag url is the sleeper journal with no "/" fallback');
-assert.ok(!nagNotifSource.includes("targetMember.journal_url || '/'"), "J4: the nag route dropped the '/' fallback");
+assert.match(nagNotifSource, /const journalUrl = getDiscordJournalUrl\(targetMember\.journal_url\);/, 'J4: the nag route validates the sleeper journal URL');
+assert.match(nagNotifSource, /url: journalUrl \|\| '',/, "J4: the nag push uses an empty safe fallback, not '/'");
+assert.ok(!nagNotifSource.includes("journalUrl || '/"), "J4: the nag route never falls back to the dashboard");
 assert.match(
   nagNotifSource,
   /actions: pushActionsFor\(type === 'wake_up' \? 'wake_nag' : 'bedtime_hit', targetMember\.journal_url\)/,
