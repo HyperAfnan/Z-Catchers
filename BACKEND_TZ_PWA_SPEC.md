@@ -186,8 +186,8 @@ export function computeMemberState(
   // - Members do NOT automatically transition to SLEEPING or AWAKE based on elapsed time alone.
   // - Unchecked-in members drop into the "Overdue / Past Bedtime" bucket the exact moment their scheduled
   //   bedtime passes (currentLocalTime >= scheduledBedtime, diffMinutes >= 0).
-  // - The 10-minute automated strike fires at diffMinutes >= 10, but the member stays in Overdue until
-  //   checking in or reaching their scheduled wake time.
+  // - Grace ends and a missed check-in becomes eligible for an automatic strike at diffMinutes >= 10.
+  //   The member stays in Overdue until they check in or reach their scheduled wake time.
 
   // 1. Parse sleeper's local bedtime and wake time in their IANA zone
   const [bHours, bMinutes] = member.bedtimeLocal.split(':').map(Number);
@@ -235,7 +235,9 @@ export function computeMemberState(
   } else if (diffMinutes >= 0 && !isPastWakeTime) {
     // Overdue / Past Bedtime section (from minute 0 onward until in-bed or scheduled wake)
     bucket = 'BEDTIME_NOW'; // UI maps to 'Overdue / Past Bedtime' section
-    statusText = diffMinutes <= 5 ? `Grace Period: ${Math.max(0, 5 - Math.floor(diffMinutes))}m left` : `Bedtime hit ${Math.floor(diffMinutes)}m ago — Nag them!`;
+    statusText = diffMinutes < BEDTIME_GRACE_MINUTES
+      ? `Grace Period: ${Math.ceil(BEDTIME_GRACE_MINUTES - diffMinutes)}m left`
+      : `Bedtime hit ${Math.floor(diffMinutes)}m ago — Nag them!`;
   } else {
     // Fallback Rule: unchecked-in member past scheduled wake time transitions directly to AWAKE
     bucket = 'AWAKE';
@@ -273,11 +275,9 @@ The accountability system ensures members adhere to their bedtimes with automate
 * **Monthly rollover:** Strike progress and Metastrike usage use the member’s local calendar month. The stored sleep-cycle date determines the strike month. Open tasks carry over. Progress reads use the pending timezone once its existing cooldown expires.
 
 #### 2. Timezone & 10-Minute Cutoff State Machine
-* **`BEDTIME_GRACE` ($0 \le \text{diffMinutes} \le 5$):**
-  * Status text: `"Grace Period: Xm left"`. Member drops into "Overdue / Past Bedtime" section immediately at minute 0.
-* **`OVERDUE_NAG_NOW` ($\text{diffMinutes} > 5$):**
-  * Status text: `"Bedtime hit Xm ago — Nag them!"`.
-  * If $\text{diffMinutes} \ge 10$, the Automated Bedtime Strike Engine issues 1 normal strike unless the member has checked into bed or received an approved Metastrike for this sleep cycle.
+* **`BEDTIME_GRACE` ($0 \le \text{diffMinutes} < 10$)** starts when the member enters the "Overdue / Past Bedtime" section at bedtime. The countdown rounds up, so it shows 1m at +9:59.
+* **`OVERDUE_NAG_NOW` ($\text{diffMinutes} \ge 10$)** starts at +10:00. An eligible missed check-in can receive one automatic strike. A timely check-in or an approved Metastrike protects the cycle.
+  * The sleep engine, current and catch-up dispatcher checks, and server-side strike and Metastrike cutoff calculations use `BEDTIME_GRACE_MINUTES`. The card reads the nightly strike record before showing **Strike recorded**.
   * **Overdue Bucket Retention:** The member remains in the "Overdue / Past Bedtime" section after receiving the strike until they either explicitly log "I'm in Bed" (which transitions them to `SLEEPING`) or their scheduled wake-up time passes (which transitions them directly to `AWAKE` via the fallback rule).
   * **Idempotency:** Automatic strikes are tracked via `AUTO_BEDTIME_STRIKE` in `notification_logs` and `nightly_strike_logs`, ensuring at most 1 automatic strike per sleep cycle across repeated cron passes.
 
