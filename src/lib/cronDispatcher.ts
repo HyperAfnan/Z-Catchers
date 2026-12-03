@@ -1019,6 +1019,16 @@ export async function executeNotificationDispatcher(options: {
     }
   }
 
+  if (!options.dryRun && isSupabaseConfigured) {
+    const { error } = await supabaseAdmin.rpc('reconcile_checking_metastrikes', {
+      p_member_id: options.forcedMemberId ?? null,
+    });
+    // During a rolling upgrade the earlier schema has no checking requests.
+    if (error && error.code !== 'PGRST202') {
+      results.details.errors.push('Could not settle approved Metastrikes. The next dispatch will retry.');
+    }
+  }
+
   // 5. Clean up dead subscriptions
   if (deadEndpoints.length > 0 && !options.dryRun) {
     const uniqueDead = Array.from(new Set(deadEndpoints));
