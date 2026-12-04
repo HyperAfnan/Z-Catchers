@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-11-30T19:17:10.137Z
-> **Active working branch:** `codex/pr-137-notification-fixes` on PR #137 head branch `feat/discord-deeplinks`. Verified implementation commit `0ccfe5a` builds on `083704e` and includes notification timing PRs #138 and #139 through `dev` at `eb2b75f`.
-> **Verification:** `npx tsc --noEmit`, `npm run test:unit` (58/58), `npm run build`, and a local Edge browser smoke test passed. Physical iOS and Android PWA checks are pending.
+> **Last updated** 2026-12-04T10:10:39Z
+> **Active working branch** `feature/metastrike-single-approval` at implementation commit `b756588`.
+> **Verification** TypeScript, all 58 unit suites and the production build passed. Chromium exercised the member and moderator flows at 390 px and 1280 px with fixture API responses.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -14,6 +14,30 @@
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
 ---
+
+## December 4 — Metastrike application and approval
+
+| Milestone | Status |
+| --- | --- |
+| Personal application and eligibility on mobile and desktop | Done |
+| One-tap approval and automatic settlement after cutoff | Done |
+| Production migration and deployment | Pending |
+
+My Sleep shows the application and the selected night's eligibility above the calendar. The member's own profile opens My Sleep. A moderator can approve directly from the queue. An unresolved late approval keeps one slot reserved and records the original reviewer and decision time. Dispatch settles against the cycle's original month, including after a retry or restart. The reviewed Metastrike tests now cover those transitions. The moderator balance fixture uses the review month so it also runs correctly after November.
+
+### Changed files
+
+- Project documents — `BACKEND_TZ_PWA_SPEC.md`, `PROJECT_SPEC.md`, `PUNISHMENTS_RELEASE_CHECKLIST.md`, `HANDOFF.md`
+- scripts — `test-dispatch-recovery.mjs`, `test-dispatcher-ci.mjs`, `test-member-profile-and-overflow-fix.mjs`, `test-punishment-screens.mjs`, `test-reviewed-metastrikes.mjs`, `test-strikes-system.mjs`
+- src/app — `page.tsx`
+- src/components — `MemberMetastrikeHistory.tsx`, `MetastrikeModal.tsx`, `ModeratorMetastrikeQueue.tsx`, `SleepCalendarModal.tsx`
+- src/lib — `cronDispatcher.ts`, `metastrikeScreens.ts`
+- supabase/migrations — `20261207_single_metastrike_approval.sql`
+- supabase — `schema.sql`
+
+### Release
+
+Review the feature branch against `dev`. Apply `supabase/migrations/20261207_single_metastrike_approval.sql` before rolling out the application and dispatcher. Follow the controlled approval and dispatch checks in `PUNISHMENTS_RELEASE_CHECKLIST.md`.
 
 ## December 1 - PR #137 notification journal fixes
 
