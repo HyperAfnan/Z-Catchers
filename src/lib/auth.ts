@@ -775,9 +775,11 @@ export async function verifyModeratorSession(request: Request): Promise<ModAuthR
   return { authorized: false, status: 503, error: 'Could not verify your moderator access. Try again.', databaseCode };
 }
 
-export function canModerateTarget(actor: StaffActor, target: Pick<Member, 'id' | 'role'>): boolean {
-  return actor.id !== target.id &&
-    (target.role === 'member' || (actor.role === 'owner' && target.role === 'moderator'));
+export function canModerateTarget(
+  actor: StaffActor, target: Pick<Member, 'id' | 'role'>, { allowOwnerSelf = false } = {},
+): boolean {
+  if (actor.id === target.id) return allowOwnerSelf && actor.role === 'owner' && target.role === 'owner';
+  return target.role === 'member' || (actor.role === 'owner' && target.role === 'moderator');
 }
 
 export function isSameOriginMutation(request: Request): boolean {

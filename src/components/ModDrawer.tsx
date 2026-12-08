@@ -165,8 +165,9 @@ export function ModDrawer({
   const actorRole = currentUser?.role;
   const isOwner = isModUser && actorRole === 'owner';
   const actorId = currentUser?.id;
-  const canManage = useCallback((member: Member) => isModUser && member.id !== actorId &&
-    (member.role === 'member' || (isOwner && member.role === 'moderator')), [isModUser, actorId, isOwner]);
+  const canManage = useCallback((member: Member) => isModUser && (member.id === actorId
+    ? isOwner && member.is_active
+    : member.role === 'member' || (isOwner && member.role === 'moderator')), [isModUser, actorId, isOwner]);
   const selectedMember = modMembers.find(member => member.id === selectedMemberId);
   const strikeReviewMember = isModUser && selectedMember?.id === strikeReviewMemberId && selectedMember.can_review_strikes
     ? selectedMember : undefined;
@@ -889,7 +890,7 @@ export function ModDrawer({
       const res = await fetch('/api/members/in-bed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ memberId: member.id, action: 'cancel' }),
+        body: JSON.stringify({ memberId: member.id, action: 'cancel', staff_action: true, expected_updated_at: member.updated_at }),
       });
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) handleDrawerAccessChanged();
@@ -910,7 +911,7 @@ export function ModDrawer({
 
   function renderMemberTools(member: ModerationRosterMember) {
     const allowed = !rosterRefreshFailed && canManage(member);
-    const canManageAccount = isOwner && allowed;
+    const canManageAccount = isOwner && allowed && member.id !== actorId;
     const busy = Boolean(actionLoadingId) || savingRoleChange;
     const presentTime = (bedtime: string, wake: string) => (
       <span className="tabular-nums">{bedtime} bedtime · {wake} wake</span>
@@ -1471,13 +1472,13 @@ export function ModDrawer({
           {activeTab === 'punishments' && (
             <section aria-labelledby="mod-punishments-heading" className="space-y-3">
               <h3 id="mod-punishments-heading" className="text-base font-bold">Punishment queue</h3>
-              <ModeratorPunishmentQueue memberHandles={memberHandles} onTaskChanged={onRosterChanged} onAccessChanged={handleDrawerAccessChanged} />
+              <ModeratorPunishmentQueue memberHandles={memberHandles} actorId={actorId} onTaskChanged={onRosterChanged} onAccessChanged={handleDrawerAccessChanged} />
             </section>
           )}
           {activeTab === 'metastrikes' && (
             <section aria-labelledby="mod-metastrikes-heading" className="space-y-3">
               <h3 id="mod-metastrikes-heading" className="text-base font-bold">Metastrike queue</h3>
-              <ModeratorMetastrikeQueue key={actorId} memberHandles={memberHandles}
+              <ModeratorMetastrikeQueue key={actorId} memberHandles={memberHandles} actorId={actorId}
                 onReviewed={() => void onMetastrikeReviewed()} onAccessChanged={handleDrawerAccessChanged} />
             </section>
           )}
@@ -1508,6 +1509,7 @@ export function ModDrawer({
                           <ModerationMemberName name={member.discord_username} handle={member.discord_handle} />
                         </h4>
                       </div>
+                      {member.id === actorId && <p className="text-sm text-status-amber">Your schedule request</p>}
                       <ModeratorScheduleComparison member={member} />
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-night-border pt-2">
                         {effectiveAt.isValid && (

@@ -190,9 +190,10 @@ try {
   assert.equal(detail.verified_strikes.length, 6);
   const assignment = { action: 'assign', punishment_id: ready.id, title: '  Wind-down plan  ' };
   await db.query("UPDATE public.members SET role = 'moderator' WHERE id = $1", [member.id]);
-  await expect(post(dbModCookie, assignment), 403);
-  await expect(get(getMod, dbModCookie, '?punishment_id=' + ready.id), 403);
-  assert.deepEqual((await expect(get(getMod, dbModCookie))).items, []);
+  assert.equal((await expect(get(getMod, dbModCookie, '?punishment_id=' + ready.id))).item.id, ready.id);
+  assert.deepEqual((await expect(get(getMod, dbModCookie))).items.map(item => item.id), [ready.id]);
+  await expect(post(memberCookie, assignment), 403);
+  await expect(post(dbModCookie, { ...assignment, title: ' '.repeat(10) }), 400);
   assert.equal((await expect(get(getMod, cookie(owner), '?punishment_id=' + ready.id))).item.id, ready.id);
   await db.query("UPDATE public.members SET role = 'member' WHERE id = $1", [member.id]);
   await expect(post(null, assignment), 401);
@@ -268,6 +269,20 @@ try {
   assert.equal(audit[0].details.due_at, assigned.item.due_at);
   assert.equal(DateTime.fromISO(audit[1].details.previous_due_at).toMillis(), overdueAt.toMillis());
   assert.equal(audit[1].details.due_at, extended.item.due_at);
+
+  for (const cycle of ['2026-11-12', '2026-11-13', '2026-11-14']) {
+    await db.query("SELECT public.moderate_dated_strike($1,$2,$1,'add_strike',$3,NULL,'Verified missed check-in',gen_random_uuid())",
+      [owner.id, owner.discord_id, cycle]);
+  }
+  const { rows: [ownerTask] } = await db.query('SELECT id FROM public.punishments WHERE member_id = $1', [owner.id]);
+  const ownerCookie = cookie(owner);
+  assert.ok((await expect(get(getMod, ownerCookie))).items.some(item => item.id === ownerTask.id));
+  assert.ok((await expect(get(getMod, dbModCookie))).items.some(item => item.id === ownerTask.id));
+  const ownerAssignment = { ...assignment, punishment_id: ownerTask.id };
+  assert.equal((await expect(post(dbModCookie, ownerAssignment))).item.id, ownerTask.id);
+  assert.equal((await expect(post(ownerCookie, { ...edit, punishment_id: ownerTask.id }))).item.id, ownerTask.id);
+  assert.equal((await expect(post(ownerCookie, { ...completion, punishment_id: ownerTask.id }))).item.status, 'completed');
+  assert.ok((await expect(get(getMember, ownerCookie))).history.some(item => item.id === ownerTask.id));
 
   await db.exec('SET ROLE authenticated');
   await assert.rejects(db.query('SELECT public.get_member_punishments($1, $2, true)', [member.id, member.discord_id]), /permission denied/);

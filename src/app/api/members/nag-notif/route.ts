@@ -4,6 +4,7 @@ import { getRequestSessionMemberId } from '@/lib/auth';
 import { getDiscordJournalUrl } from '@/lib/discordJournal';
 import { DateTime } from 'luxon';
 import {
+  checkCooldownPromotion,
   computeMemberState,
   getBedtimeMinutesRemaining,
   getNightScheduleDateTime,
@@ -93,7 +94,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const targetMember = rawTarget as Member;
+    const nowUtc = DateTime.utc();
+    const targetMember = checkCooldownPromotion(rawTarget as Member, nowUtc).activeMember;
 
     // 2. Identify sender and prevent self-nagging
     if (sessionMemberId === targetMember.id) {
@@ -115,7 +117,6 @@ export async function POST(request: Request) {
     const journalUrl = getDiscordJournalUrl(targetMember.journal_url);
 
     // 3. Compute target member's current sleep cycle & status using Luxon
-    const nowUtc = DateTime.utc();
     const activeCycle = resolveActiveSleepCycleWindow(targetMember, nowUtc, targetMember.is_in_bed);
     let cycleDate = activeCycle.cycleAnchorDate;
     let evidence = await readSleepEvidence(targetMember.id, cycleDate);

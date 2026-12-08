@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getMemberByIdSafe, isSupabaseConfigured, safeDatabaseErrorCode, supabaseAdmin } from '@/lib/db';
 import { resolveMemberStrikeCounts, getNightlyStrikeLog, activeStrikeLog } from '@/lib/strikes';
-import { getSleepCycleDate } from '@/lib/sleepEngine';
+import { checkCooldownPromotion, getSleepCycleDate } from '@/lib/sleepEngine';
 import { DateTime } from 'luxon';
 import { getRequestSession, ownsDiscordProfile } from '@/lib/auth';
 import { punishmentResponse, UUID_PATTERN } from '@/lib/punishments';
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
       return punishmentResponse({ error: 'Sign in with the Discord account linked to this profile.' }, 403);
     }
     const nowUtc = DateTime.utc();
-    const cycleDate = getSleepCycleDate(member, nowUtc);
+    const cycleDate = getSleepCycleDate(checkCooldownPromotion(member, nowUtc).activeMember, nowUtc);
 
     const counts = await resolveMemberStrikeCounts(member, nowUtc);
     const tonightLog = activeStrikeLog(await getNightlyStrikeLog(member.id, cycleDate));

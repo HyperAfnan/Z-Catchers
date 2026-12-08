@@ -12,8 +12,8 @@ import {
 } from '@/lib/db';
 import { DateTime } from 'luxon';
 import { getRequestSessionMemberId, sanitizeMember } from '@/lib/auth';
-import { authorizeProfileAction, staffIdentity, staffWriteError } from '@/lib/moderation';
-import { getNightScheduleDateTime, getSleepCycleDate, resolveActiveSleepCycleWindow } from '@/lib/sleepEngine';
+import { authorizeProfileAction, checkStaffSleepVersion, staffIdentity, staffWriteError } from '@/lib/moderation';
+import { checkCooldownPromotion, getNightScheduleDateTime, getSleepCycleDate, resolveActiveSleepCycleWindow } from '@/lib/sleepEngine';
 import { toValidLuxonZone } from '@/lib/timezone';
 
 
@@ -55,9 +55,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Member not found' }, { status: 404 });
     }
 
-    const member = rawMember;
-
-    const staff = await authorizeProfileAction(request, member);
+    const explicitStaffAction = body.staff_action === true;
+    const staff = await authorizeProfileAction(request, rawMember, explicitStaffAction);
     if (staff instanceof Response) return staff;
 
     const guardedWake = expectedInBedAt !== undefined;
@@ -69,6 +68,11 @@ export async function POST(request: Request) {
     }
 
     const nowUtc = DateTime.utc();
+    const member = checkCooldownPromotion(rawMember, nowUtc).activeMember;
+    if (explicitStaffAction) {
+      const stale = checkStaffSleepVersion(member, body.expected_updated_at);
+      if (stale) return stale;
+    }
     const sleeperZone = toValidLuxonZone(member.timezone);
     const sleeperNow = nowUtc.setZone(sleeperZone);
 

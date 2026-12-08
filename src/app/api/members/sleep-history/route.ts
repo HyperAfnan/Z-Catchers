@@ -3,7 +3,7 @@ import { supabaseAdmin, getMemberSleepLogs, SleepLog, getMemberByIdSafe } from '
 import { DateTime } from 'luxon';
 import { toValidLuxonZone } from '@/lib/timezone';
 import { isDemoSeedMember, generateDemoSleepLogs } from '@/lib/demoSeed';
-import { calculateSleepStreak, computeMemberState, getMemberCalendarDate, resolveActiveSleepCycleWindow, getScheduleForDay } from '@/lib/sleepEngine';
+import { calculateSleepStreak, checkCooldownPromotion, computeMemberState, getMemberCalendarDate, resolveActiveSleepCycleWindow, getScheduleForDay } from '@/lib/sleepEngine';
 import { resolveMemberStrikeCounts } from '@/lib/strikes';
 
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -61,9 +61,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Member not found' }, { status: 404 });
     }
 
-    const member = rawMember;
-    const memberTz = toValidLuxonZone(member.timezone);
     const nowUtc = DateTime.utc();
+    const member = checkCooldownPromotion(rawMember, nowUtc).activeMember;
+    const memberTz = toValidLuxonZone(member.timezone);
     const { localNow: nowLocal, month: localMonth } = getMemberCalendarDate(member.timezone, nowUtc);
 
     const targetMonth = monthParam ? monthParam.trim() : localMonth;

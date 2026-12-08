@@ -23,6 +23,7 @@ import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
 import { DateTime } from 'luxon';
+import { pendingScheduleSnapshot } from '../src/lib/pendingSchedule.ts';
 
 // Ensure test environment variables
 process.env.NODE_ENV = 'test';
@@ -347,7 +348,7 @@ async function testCancelPendingRoute() {
     pending_weekend_bedtime_local: null,
     pending_weekend_wake_time_local: null,
     pending_weekly_schedule: null,
-    pending_effective_at: '2026-05-18T00:00:00Z',
+    pending_effective_at: DateTime.utc().plus({ hours: 12 }).toISO(),
     is_active: true,
     is_in_bed: true,
     is_woke_up: false,
@@ -393,17 +394,15 @@ async function testCancelPendingRoute() {
     };
   };
   supabaseAdmin.rpc = async (name, args) => {
-    assert.equal(name, 'cancel_own_sleep_check_in');
+    assert.equal(name, 'cancel_own_pending_schedule');
     assert.equal(args.p_member_id, memberId);
     assert.equal(args.p_discord_id, discordId);
     assert.equal(args.p_cycle, '2026-05-15');
-    assert.equal(args.p_clear_pending, true);
+    assert.deepEqual(args.p_expected_pending, pendingScheduleSnapshot(mockMember));
     notificationLogs = notificationLogs.filter(log => log.local_date !== args.p_cycle);
     mockMember = { ...mockMember, last_notified_stage: null };
-    if (args.p_clear_pending) {
-      mockMember.pending_bedtime_local = null;
-      mockMember.pending_effective_at = null;
-    }
+    mockMember.pending_bedtime_local = null;
+    mockMember.pending_effective_at = null;
     return { data: mockMember, error: null };
   };
 
@@ -414,7 +413,7 @@ async function testCancelPendingRoute() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ member_id: memberId, action: 'in_bed' }),
+      body: JSON.stringify({ member_id: memberId, action: 'in_bed', expected_pending: pendingScheduleSnapshot(mockMember) }),
     });
 
     const res = await handleCancelPendingRoute(req);
@@ -475,7 +474,7 @@ async function testCancelPendingScheduleOnlyPreservesCompletedSleep() {
     pending_weekend_bedtime_local: null,
     pending_weekend_wake_time_local: null,
     pending_weekly_schedule: null,
-    pending_effective_at: '2026-05-18T00:00:00Z',
+    pending_effective_at: DateTime.utc().plus({ hours: 12 }).toISO(),
     is_active: true,
     is_in_bed: false,
     is_woke_up: true,
@@ -503,6 +502,15 @@ async function testCancelPendingScheduleOnlyPreservesCompletedSleep() {
   });
 
   const origFrom = supabaseAdmin.from;
+  const origRpc = supabaseAdmin.rpc;
+  supabaseAdmin.rpc = async (name, args) => {
+    assert.equal(name, 'cancel_own_pending_schedule');
+    assert.equal(args.p_cycle, null);
+    assert.deepEqual(args.p_expected_pending, pendingScheduleSnapshot(mockMember));
+    mockMember.pending_bedtime_local = null;
+    mockMember.pending_effective_at = null;
+    return { data: mockMember, error: null };
+  };
   supabaseAdmin.from = (table) => {
     if (table === 'members') {
       return {
@@ -557,7 +565,7 @@ async function testCancelPendingScheduleOnlyPreservesCompletedSleep() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ member_id: memberId }),
+      body: JSON.stringify({ member_id: memberId, expected_pending: pendingScheduleSnapshot(mockMember) }),
     });
 
     const res = await handleCancelPendingRoute(req);
@@ -582,6 +590,7 @@ async function testCancelPendingScheduleOnlyPreservesCompletedSleep() {
     testAssert(sleepLogs.length === 1, 'Completed sleep_logs entry preserved');
   } finally {
     supabaseAdmin.from = origFrom;
+    supabaseAdmin.rpc = origRpc;
   }
 }
 

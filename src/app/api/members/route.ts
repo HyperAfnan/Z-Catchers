@@ -4,7 +4,6 @@ import {
   supabaseAdmin,
   Member,
   fetchAllNotificationLogs,
-  updateMemberSafe,
   hydrateMemberWeekendHours,
   isSupabaseConfigured,
   getInMemorySleepLogs,
@@ -123,7 +122,7 @@ export async function GET(request: Request) {
       nagAssistsByMemberAndDate.set(key, (nagAssistsByMemberAndDate.get(key) || 0) + 1);
     }
 
-    // Process self-healing cooldown promotions and prepare member metrics
+    // Display due schedules even if the dispatcher has yet to persist them.
     const memberItems: {
       hydratedMember: Member;
       localDateStr: string;
@@ -134,26 +133,7 @@ export async function GET(request: Request) {
     }[] = [];
 
     for (const member of (members as Member[]) || []) {
-      const { promoted, activeMember } = checkCooldownPromotion(member, nowUtc);
-      if (promoted) {
-        // Update DB in background with safe column stripping
-        await updateMemberSafe(member.id, {
-          bedtime_local: activeMember.bedtime_local,
-          wake_time_local: activeMember.wake_time_local,
-          timezone: activeMember.timezone,
-          weekend_bedtime_local: activeMember.weekend_bedtime_local || null,
-          weekend_wake_time_local: activeMember.weekend_wake_time_local || null,
-          weekly_schedule: activeMember.weekly_schedule || member.weekly_schedule || null,
-          pending_bedtime_local: null,
-          pending_wake_time_local: null,
-          pending_timezone: null,
-          pending_weekend_bedtime_local: null,
-          pending_weekend_wake_time_local: null,
-          pending_weekly_schedule: null,
-          pending_effective_at: null,
-          updated_at: nowUtc.toISO(),
-        });
-      }
+      const { activeMember } = checkCooldownPromotion(member, nowUtc);
 
       const hydratedMember = hydrateMemberWeekendHours(activeMember);
 
@@ -255,6 +235,7 @@ export async function GET(request: Request) {
       memberItems.map((item) => {
         const monthly = monthlyStrikeCountsMap.get(item.hydratedMember.id);
         return resolveMemberStrikeCounts(item.hydratedMember, nowUtc, {
+          readOnly: true,
           loggedStrikes: monthly?.strikes,
           loggedMetas: monthly?.metastrikes,
         });

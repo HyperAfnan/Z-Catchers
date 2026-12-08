@@ -941,12 +941,13 @@ export function checkCooldownPromotion(
   const effectiveAt = DateTime.fromISO(member.pending_effective_at, { zone: 'utc' });
 
   if (nowUtc >= effectiveAt) {
+    const legacyPartialSchedule = !member.pending_weekly_schedule && Boolean(member.weekly_schedule);
     const nextWeekendBedtime =
-      member.pending_weekend_bedtime_local !== undefined
+      member.pending_weekend_bedtime_local !== undefined && (!legacyPartialSchedule || member.pending_weekend_bedtime_local)
         ? (member.pending_weekend_bedtime_local || null)
         : (member.weekend_bedtime_local || null);
     const nextWeekendWakeTime =
-      member.pending_weekend_wake_time_local !== undefined
+      member.pending_weekend_wake_time_local !== undefined && (!legacyPartialSchedule || member.pending_weekend_wake_time_local)
         ? (member.pending_weekend_wake_time_local || null)
         : (member.weekend_wake_time_local || null);
 
@@ -979,10 +980,10 @@ export function checkCooldownPromotion(
         if (member.pending_wake_time_local) {
           for (const d of weekdays) cloned[d].wake_time = member.pending_wake_time_local;
         }
-        if (member.pending_weekend_bedtime_local !== undefined) {
+        if (member.pending_weekend_bedtime_local) {
           for (const d of weekends) cloned[d].bedtime = baseWeekendBed;
         }
-        if (member.pending_weekend_wake_time_local !== undefined) {
+        if (member.pending_weekend_wake_time_local) {
           for (const d of weekends) cloned[d].wake_time = baseWeekendWake;
         }
         nextWeeklySchedule = cloned;
@@ -1531,12 +1532,13 @@ export function resolveActiveSleepCycleWindow(
   nowUtc = DateTime.utc(),
   isInBed?: boolean
 ): ActiveSleepCycleWindow {
-  const normalizedSleeperZone = toValidLuxonZone(member.timezone);
+  const effectiveMember = checkCooldownPromotion(member, nowUtc).activeMember;
+  const normalizedSleeperZone = toValidLuxonZone(effectiveMember.timezone);
   const sleeperZone = DateTime.now().setZone(normalizedSleeperZone).isValid
     ? normalizedSleeperZone
     : 'UTC';
   const sleeperNow = nowUtc.setZone(sleeperZone);
-  return resolveActiveSleepCycle(member, sleeperNow, isInBed);
+  return resolveActiveSleepCycle(effectiveMember, sleeperNow, isInBed);
 }
 
 /**
@@ -1597,11 +1599,12 @@ export function formatTime12h(timeStr: string | null | undefined): string {
  * Supports distinct 7-day variable sleep schedules and weekend hours.
  */
 export function computeMemberState(
-  member: Member,
+  rawMember: Member,
   viewerTz: string,
   nowUtc = DateTime.utc(),
   isInBed?: boolean
 ): MemberState {
+  const member = checkCooldownPromotion(rawMember, nowUtc).activeMember;
   // Validate timezone (supports strict IANA zones and GMT offsets)
   const normalizedSleeperZone = toValidLuxonZone(member.timezone);
   const normalizedViewerZone = toValidLuxonZone(viewerTz);
@@ -1870,12 +1873,20 @@ export function getPunishmentDeadlineState(dueAt: string | null | undefined, tim
  * Returns the current calendar month in the member's local timezone (format: 'YYYY-MM', e.g. '2026-11').
  */
 export function getCurrentStrikeMonth(member: Member, nowUtc = DateTime.utc()): string {
-  const normalizedSleeperZone = toValidLuxonZone(member.timezone);
+  const normalizedSleeperZone = toValidLuxonZone(getEffectiveScheduleTimezone(member, nowUtc));
   const sleeperZone = DateTime.now().setZone(normalizedSleeperZone).isValid
     ? normalizedSleeperZone
     : 'UTC';
   const sleeperNow = nowUtc.setZone(sleeperZone);
   return sleeperNow.toFormat('yyyy-MM');
+}
+
+export function getEffectiveScheduleTimezone(
+  member: Pick<Member, 'timezone' | 'pending_timezone' | 'pending_effective_at'>, nowUtc = DateTime.utc(),
+): string {
+  if (member.pending_timezone && member.pending_effective_at &&
+      DateTime.fromISO(member.pending_effective_at, { zone: 'utc' }) <= nowUtc) return member.pending_timezone;
+  return member.timezone;
 }
 
 /**
