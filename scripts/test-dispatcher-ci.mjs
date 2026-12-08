@@ -9,6 +9,7 @@ import { parseEnv } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
 import { DateTime } from 'luxon';
 import webpush from 'web-push';
+import { unitTestEnvironment } from '../src/lib/environmentIsolation.mjs';
 import {
   insertLegacyNovemberFixtures, novemberAccounts, seedNovemberFixtures,
   verifyNovemberPreview, verifyNovemberRollover,
@@ -33,6 +34,8 @@ const discordAccounts = {
   'review-member': '100000000000000008',
   'legacy-metastrike': '100000000000000009',
   'release-assignment': '100000000000000011',
+  'inactive-member': '100000000000000012',
+  'inactive-mod': '100000000000000013',
   owner: '100000000000000100',
   'recovered-owner': '100000000000000101',
   ...novemberAccounts,
@@ -297,6 +300,8 @@ const relayOrigin = `https://${gateway}:${relay.address().port}`;
 
 const env = {
   ...process.env,
+  ...unitTestEnvironment,
+  NODE_ENV: 'production',
   NEXT_PUBLIC_SUPABASE_URL: apiUrl,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey,
   SUPABASE_SERVICE_ROLE_KEY: serviceKey,
@@ -554,6 +559,15 @@ try {
   }
   const dbModCookie = moderatorSessions.get('database-mod');
   const secondModCookie = moderatorSessions.get('second-mod');
+
+  for (const [account, role] of [['inactive-member', 'member'], ['inactive-mod', 'moderator']]) {
+    await db.from('members').insert({
+      ...profile, role, is_active: false, discord_username: account, discord_id: discordAccounts[account],
+    }).throwOnError();
+    const callback = await discordCallback(account);
+    assert.ok(!callback.headers.getSetCookie().some(header => /^zcatchers_session=[^;]/.test(header)),
+      `${role} fixture must not get a session while inactive`);
+  }
 
   const previousBedtime = local.minus({ minutes: 16 }).toFormat('HH:mm');
   const scheduleStart = DateTime.utc();
