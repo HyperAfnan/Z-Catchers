@@ -391,6 +391,12 @@ export function getAppBaseUrl(request?: Request): string {
     }
   }
 
+  // Vercel exposes its production domain on Preview builds as well.
+  const vercelEnvironment = process.env.VERCEL_TARGET_ENV || process.env.VERCEL_ENV;
+  if (vercelEnvironment && vercelEnvironment !== 'production' && vercelEnvironment !== 'development') {
+    return process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000';
+  }
+
   // 2. Resolve and validate from incoming request headers
   if (request) {
     const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host');

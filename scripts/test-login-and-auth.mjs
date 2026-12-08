@@ -1,28 +1,4 @@
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
-
-// 1. Auto-load .env.local FIRST before dynamic imports
-try {
-  const envPath = path.resolve(process.cwd(), '.env.local');
-  if (fs.existsSync(envPath)) {
-    const envContent = fs.readFileSync(envPath, 'utf8');
-    for (const line of envContent.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx > 0) {
-        const key = trimmed.slice(0, eqIdx).trim();
-        const val = trimmed.slice(eqIdx + 1).trim();
-        if (!process.env[key]) {
-          process.env[key] = val;
-        }
-      }
-    }
-  }
-} catch {
-  // Ignore missing .env.local
-}
 
 // 2. Dynamically import modules now that process.env is populated
 const {
