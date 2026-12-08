@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { getAppBaseUrl } from '../src/lib/auth.ts';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createClaimToken, createSessionToken, getAppBaseUrl, hashPin, verifyClaimToken, verifyPin, verifySessionToken } from '../src/lib/auth.ts';
 import { assertAppEnvironment, assertIsolatedSupabase, unitTestEnvironment } from '../src/lib/environmentIsolation.mjs';
 
 const productionDatabase = 'https://shmcmieqytyegbeyemkn.supabase.co';
@@ -65,3 +66,34 @@ Object.assign(process.env, {
 assert.equal(getAppBaseUrl(new Request(productionApp)), 'https://z-catchers-git-isolation-preview.vercel.app');
 process.env.NEXT_PUBLIC_APP_URL = 'https://isolation-preview.example.test';
 assert.equal(getAppBaseUrl(new Request(productionApp)), 'https://isolation-preview.example.test');
+
+// Rehearse the app-side effects of replacing a service credential with and
+// without independent signing and PIN settings.
+const oldServiceKey = randomBytes(32).toString('hex');
+const newServiceKey = randomBytes(32).toString('hex');
+const memberId = randomUUID();
+const discordId = '100000000000000100';
+process.env.NODE_ENV = 'production';
+process.env.SESSION_SECRET = '';
+process.env.PIN_SALT = '';
+process.env.SUPABASE_SERVICE_ROLE_KEY = oldServiceKey;
+const previousSession = createSessionToken({ memberId, discordId });
+const previousClaim = createClaimToken({ discordId, discordUsername: 'Isolation fixture', avatarUrl: null, isModerator: false });
+const previousPin = hashPin('0123');
+
+process.env.SUPABASE_SERVICE_ROLE_KEY = newServiceKey;
+assert.equal(verifySessionToken(previousSession), null);
+assert.equal(verifyClaimToken(previousClaim), null);
+assert.equal(verifyPin('0123', previousPin), false);
+
+process.env.SUPABASE_SERVICE_ROLE_KEY = oldServiceKey;
+process.env.SESSION_SECRET = randomBytes(32).toString('hex');
+process.env.PIN_SALT = randomBytes(32).toString('hex');
+const independentSession = createSessionToken({ memberId, discordId });
+const independentClaim = createClaimToken({ discordId, discordUsername: 'Isolation fixture', avatarUrl: null, isModerator: false });
+const independentPin = hashPin('0123');
+
+process.env.SUPABASE_SERVICE_ROLE_KEY = newServiceKey;
+assert.equal(verifySessionToken(independentSession)?.memberId, memberId);
+assert.equal(verifyClaimToken(independentClaim)?.discordId, discordId);
+assert.equal(verifyPin('0123', independentPin), true);
