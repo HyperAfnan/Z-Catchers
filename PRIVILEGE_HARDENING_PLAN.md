@@ -1,6 +1,6 @@
 # Privilege and accountability hardening plan
 
-**Status** Ready for implementation. The December 8, 2026 audit used production main at **9795e26** ([PR #143][release]) and dev at **4aab5cd**. Refresh the deployed commit, database migrations, and role counts before implementation. Use the latest `origin/dev` as the implementation baseline.
+**Status** Phase 0 is merged and Phase 1 is implemented on its feature branch. The December 8, 2026 audit used production main at **9795e26** ([PR #143][release]) and dev at **4aab5cd**. Confirm the deployed commit and migration state when preparing the next production release. Use the latest `origin/dev` as the implementation baseline.
 
 [Production privilege audit](HANDOFF.md#december-8--production-privilege-audit) · [Feature branch workflow](PUNISHMENTS_IMPLEMENTATION_PLAN.md#feature-branch-workflow) · [Production release checklist](PUNISHMENTS_RELEASE_CHECKLIST.md)
 
