@@ -480,14 +480,22 @@ try {
   assert.equal(pushes.length, 4);
   sql(`UPDATE public.notification_logs SET dispatched_at = now() - interval '5 minutes'
     WHERE member_id = '${regularId}' AND notification_type = '${legacyNagType}' AND local_date = '${cycle}'`);
+  const raceStartedAt = DateTime.utc();
   const outcomes = await Promise.all([nag(senderToken), nag(senderToken)]);
+  const raceDurationSeconds = Math.ceil(DateTime.utc().diff(raceStartedAt, 'seconds').seconds);
   const [sent, limited] = outcomes.sort((a, b) => a.status - b.status);
   const sentResult = await sent.json();
   const limitedResult = await limited.json();
   assert.deepEqual([sent.status, limited.status], [200, 429], JSON.stringify([sentResult, limitedResult]));
   assert.ok(sentResult.cooldownSeconds > 0 && sentResult.cooldownSeconds <= 300);
-  assert.ok(limitedResult.cooldownSeconds > 0 && limitedResult.cooldownSeconds <= 300);
+  // A request can sample its timestamp before the request that wins the lock.
+  assert.ok(limitedResult.cooldownSeconds > 0 && limitedResult.cooldownSeconds <= 300 + raceDurationSeconds,
+    JSON.stringify(limitedResult));
   assert.equal(limited.headers.get('Retry-After'), String(limitedResult.cooldownSeconds));
+  const afterRace = await nag(senderToken);
+  const afterRaceResult = await afterRace.json();
+  assert.equal(afterRace.status, 429, JSON.stringify(afterRaceResult));
+  assert.ok(afterRaceResult.cooldownSeconds > 0 && afterRaceResult.cooldownSeconds <= 300, JSON.stringify(afterRaceResult));
   assert.equal(pushes.length, 5);
   assert.equal(pushes.at(-1), 'overdue');
 
