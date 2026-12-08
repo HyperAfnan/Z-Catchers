@@ -5704,9 +5704,6 @@ BEGIN
   IF NOT public.can_access_staff_punishment(p_actor_id, actor_role, target) THEN
     RAISE SQLSTATE 'PT403' USING MESSAGE = 'You cannot manage this profile.';
   END IF;
-  IF NOT target.is_active AND p_action IN ('assign', 'edit', 'add_strike') THEN
-    RAISE SQLSTATE 'PT403' USING MESSAGE = 'This profile is inactive.';
-  END IF;
   -- Resolve ownership again after locking the profile, before changing the item.
   IF NOT EXISTS (SELECT FROM public.punishments WHERE id = p_id AND member_id = target.id) THEN
     RAISE SQLSTATE 'PT404' USING MESSAGE = 'Punishment not found.';
