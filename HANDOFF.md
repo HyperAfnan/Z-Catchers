@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated** 2026-12-09T13:16:38.8066578+05:30
-> **Active working branch** `codex/privilege-1-schedules-and-accountability` at CodeRabbit follow-up commit `6a721e3`, based on `origin/dev` at `bf74402`.
-> **Verification** Node.js 22.23.5 passed `npx tsc --noEmit --incremental false`, `npm run build`, and the focused moderation, dispatch recovery, punishment API, and Metastrike suites. Track the full unit run and dispatcher integration in the [PR checks](https://github.com/KrishJdev/Z-Catchers/pull/145/checks).
+> **Last Updated** 2026-12-09T13:58:31+05:30
+> **Active working branch** `codex/privilege-2-sessions-and-activation` at implementation commit `b4d8ce0`, based on `origin/dev` at `76ec022`.
+> **Verification** Node.js 22.23.5 passed npx tsc --noEmit --incremental false, npm run build, and all 59 npm run test:unit suites. The Edge fixture checks passed at 1440 px and 390 px. The hosted integration result is tracked on the pull request.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -14,6 +14,24 @@
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
 ---
+
+## December 9 — Privilege hardening Phase 2
+
+- [PR #145](https://github.com/KrishJdev/Z-Catchers/pull/145) was merged into dev at 76ec022 before this phase branched. origin/main remains at 9795e26.
+- Discord sign-in issues an opaque HttpOnly cookie. The database stores only its digest and validates current linked identity and expiry. Sign-out revokes the current session. Role, activation, and link changes revoke every session for that profile. Old browser credentials are rejected, and app startup removes the stored bearer token. Push-device credentials and scheduled dispatch retain their existing paths.
+- The Mod Panel uses a dedicated, audited activation command. Moderators can change Member status and the Owner can also change Moderator status. The database checks the current actor, target, confirmation version, recent sign-in, and admission block. Account status, session revocation, and the audit commit together. Phase 3 owns admission administration and onboarding rules.
+
+- Application changes in `src/app/api/auth/claim-profile/route.ts`, `src/app/api/auth/discord/callback/route.ts`, `src/app/api/auth/logout/route.ts`, `src/app/api/auth/me/route.ts`, `src/app/api/members/nag-assist/route.ts`, `src/app/api/members/nag-notif/route.ts`, `src/app/api/members/punishments/route.ts`, `src/app/api/members/route.ts`, `src/app/api/members/strikes/metastrike/requests/route.ts`, `src/app/api/members/strikes/route.ts`, `src/app/api/members/update-schedule/route.ts`, `src/app/api/members/wake-up/route.ts`, `src/app/api/mod/route.ts`, `src/app/api/mod/webhook/route.ts`, `src/app/api/push/subscribe/route.ts`, `src/app/api/push/test/route.ts`, `src/app/api/push/unsubscribe/route.ts`, `src/app/join/page.tsx`, `src/app/page.tsx`, `src/components/ModDrawer.tsx`, `src/components/PushModal.tsx`, `src/lib/auth.ts`, `src/lib/db.ts`, `src/lib/environmentIsolation.mjs`, `src/lib/moderation.ts`, `src/lib/pushClient.ts`.
+- Database changes in `supabase/migrations/20261210_privilege_sessions_and_activation.sql`, `supabase/schema.sql`.
+- Automated checks changes in `scripts/fixtures/member-session.mjs`, `scripts/test-cron-dispatcher.mjs`, `scripts/test-dispatch-recovery.mjs`, `scripts/test-dispatcher-ci.mjs`, `scripts/test-environment-isolation.mjs`, `scripts/test-login-and-auth.mjs`, `scripts/test-logout-flow.mjs`, `scripts/test-moderation-live-roles.mjs`, `scripts/test-moderation-owner-and-roles.mjs`, `scripts/test-phase1-security.mjs`, `scripts/test-private-strike-history.mjs`, `scripts/test-punishment-task-apis.mjs`, `scripts/test-push-subscription-rotation.mjs`, `scripts/test-push-unsubscribe-security.mjs`, `scripts/test-signup-and-profiles.mjs`, `scripts/test-sleep-history-and-wakeup.mjs`, `scripts/test-state-sync-audit.mjs`, `scripts/test-strikes-api-and-routes.mjs`, `scripts/test-wake-up-durability-and-times.mjs`.
+- Specs and configuration changes in `.env.example`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, `PRIVILEGE_HARDENING_PLAN.md`, `PROJECT_SPEC.md`, `HANDOFF.md`.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Phase 1 integration | DONE | PR #145 merged to dev at 76ec022. |
+| Phase 2 sessions and account activation | DONE | Verify the draft PR checks against the existing project CI. |
+| Phase 2 production release | TODO | Apply pending Phase 1 migrations followed by 20261210_privilege_sessions_and_activation.sql. Deploy the new app, then verify fresh Discord sign-in, logout, staff activation, and push repair on the installed PWA. |
+| Phase 3 privacy and admission | TODO | After Phase 2 merges into dev, branch from the updated origin/dev. Start with the signed-out landing, active viewer and target access rules, and admission handling with the existing Discord-keyed block store. |
 
 ## December 9 — Privilege hardening Phase 1
 
@@ -28,7 +46,7 @@
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | Phase 0 environment isolation | DONE | Repository safeguards are merged into `dev`. Legacy credential retirement is separate operations work. |
-| Phase 1 schedules and accountability implementation | DONE | Review the updated [PR #145](https://github.com/KrishJdev/Z-Catchers/pull/145) and its existing CI checks before merging into `dev`. |
+| Phase 1 schedules and accountability implementation | DONE | Merged into `dev` at `76ec022` after [PR #145 checks](https://github.com/KrishJdev/Z-Catchers/pull/145/checks). |
 | Phase 1 release on the current project | TODO | Verify `20261207_single_metastrike_approval.sql` is installed and apply it first if missing. Apply the two Phase 1 migrations in order before deploying the updated app. |
 
 ## December 8 — Privilege hardening Phase 0
