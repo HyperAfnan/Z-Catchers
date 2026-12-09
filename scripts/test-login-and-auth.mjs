@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+import { DateTime } from 'luxon';
+import { Settings } from '../src/lib/sleepEngine.ts';
 import { NextResponse } from 'next/server';
 import {
   createClaimToken, getRequestSession, getSessionSecret, hashPin, sanitizeMember,
   startDiscordSession, verifyClaimToken, verifyModeratorSession, verifyPin,
 } from '../src/lib/auth.ts';
-import { setInMemoryMember, supabaseAdmin } from '../src/lib/db.ts';
+import { setInMemoryMember, setInMemorySleepLog, supabaseAdmin } from '../src/lib/db.ts';
 import { GET as authMe } from '../src/app/api/auth/me/route.ts';
 import { GET as claimDetails, POST as claimProfile } from '../src/app/api/auth/claim-profile/route.ts';
 import { GET as getAssist, POST as postAssist } from '../src/app/api/members/nag-assist/route.ts';
@@ -41,7 +43,14 @@ const { rows: [owner, mod, peer, member, blocked, candidate] } = await db.query(
   RETURNING *
 `);
 await db.exec(migration);
+await db.exec('GRANT SELECT, INSERT, UPDATE ON public.members TO service_role');
 await db.exec(phaseThree);
+await db.exec('SET ROLE service_role');
+await assert.rejects(() => db.query(`INSERT INTO public.members (discord_username, discord_id, journal_url, bedtime_local, timezone)
+  VALUES ('Legacy Enrollment', '2229', 'https://discord.com/channels/1/2', '23:00', 'UTC')`), { code: '42501' });
+assert.equal((await db.query("SELECT has_table_privilege('public.members', 'UPDATE') AS allowed")).rows[0].allowed, true);
+await assert.rejects(() => db.query("SELECT public.create_admitted_profile('2229', false, '{}'::jsonb)"), { code: 'PT403' });
+await db.exec('RESET ROLE');
 
 const dbRpc = async (name, args) => {
   const keys = Object.keys(args);
@@ -79,9 +88,13 @@ supabaseAdmin.from = table => {
       return { data: matches ? row : null, error: null };
     },
     in() { return this; },
-    then(resolve) {
+    like() { return this; },
+    async then(resolve, reject) {
       assert.equal(table, 'notification_logs');
-      return Promise.resolve({ data: [], error: null }).then(resolve);
+      if (!values.member_id) return resolve({ data: [], error: null });
+      return db.query(`SELECT count(*)::int AS count FROM public.notification_logs
+        WHERE member_id = $1 AND local_date = $2 AND notification_type LIKE 'NAG_ASSIST:%'`,
+      [values.member_id, values.local_date]).then(result => resolve({ count: result.rows[0].count, error: null }), reject);
     },
   };
 };
@@ -305,12 +318,16 @@ try {
   }, 10);
   const registration = { discord_username: 'Similar Name', discord_handle: '@editable',
     journal_url: 'https://discord.com/channels/1/2', timezone: 'UTC', bedtime_local: '23:00', wake_time_local: '07:00' };
-  const finishClaim = (discordId, server = null) => claimProfile(request('/api/auth/claim-profile',
-    claimCookie(discordId, server), registration));
+  const finishClaim = (discordId, server = null, expectedId = discordId) => claimProfile(request('/api/auth/claim-profile',
+    claimCookie(discordId, server), { ...registration, expected_discord_id: expectedId }));
   await expect(getRoster(request('/api/members')), 401);
   await expect(claimDetails(request('/api/auth/claim-profile', claimCookie('2200'))), 403);
   await expect(finishClaim('2200'), 403);
   await expect(finishClaim('2200', '8181'), 403);
+  await expect(finishClaim('2200', guild, null), 400);
+  const mismatch = await expect(finishClaim('2200', guild, '2201'), 409);
+  assert.equal(mismatch.code, 'CLAIM_IDENTITY_CHANGED');
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM public.members WHERE discord_id = '2200'")).rows[0].count, 0);
   const admitted = await expect(finishClaim('2200', guild), 201);
   assert.equal(admitted.member.verified_discord_handle, '@verified');
   assert.equal(admitted.member.discord_handle, '@editable');
@@ -341,11 +358,28 @@ try {
   const assistBody = { sleeper_id: admitted.member.id, visitor_id: 'ignored-by-server' };
   await expect(postAssist(request(assistPath, null, assistBody)), 401);
   await expect(getAssist(request(assistPath + '?sleeper_id=' + admitted.member.id)), 401);
-  const firstAssist = await expect(postAssist(request(assistPath, ownerCookie, assistBody)), 200);
-  const duplicateAssist = await expect(postAssist(request(assistPath, ownerCookie, { ...assistBody, visitor_id: 'new' })), 200);
-  assert.equal(firstAssist.alreadyAssisted, false);
-  assert.equal(duplicateAssist.alreadyAssisted, true);
-  assert.equal(duplicateAssist.totalAssists, 1);
+  const missing = '10000000-0000-4000-8000-000000000021';
+  await expect(postAssist(request(assistPath, ownerCookie, { sleeper_id: missing })), 404);
+  await expect(getAssist(request(assistPath + '?sleeper_id=' + missing, ownerCookie)), 404);
+  const previousClock = Settings.now;
+  const assistCycle = '2026-12-10';
+  try {
+    Settings.now = () => DateTime.fromISO('2026-12-11T16:00:00Z').toMillis();
+    setInMemorySleepLog({ member_id: admitted.member.id, cycle_date: assistCycle, timezone: 'UTC',
+      status: 'late', in_bed_at: '2026-12-11T02:00:00Z' });
+    const firstAssist = await expect(postAssist(request(assistPath, ownerCookie, assistBody)), 200);
+    const duplicateAssist = await expect(postAssist(request(assistPath, ownerCookie, { ...assistBody, visitor_id: 'new' })), 200);
+    const count = await expect(getAssist(request(assistPath + '?sleeper_id=' + admitted.member.id, ownerCookie)), 200);
+    assert.equal(firstAssist.local_date, assistCycle);
+    assert.equal(firstAssist.alreadyAssisted, false);
+    assert.equal(duplicateAssist.local_date, assistCycle);
+    assert.equal(duplicateAssist.alreadyAssisted, true);
+    assert.equal(duplicateAssist.totalAssists, 1);
+    assert.equal(count.local_date, assistCycle);
+    assert.equal(count.totalAssists, 1);
+  } finally {
+    Settings.now = previousClock;
+  }
   await db.query('UPDATE public.members SET is_active = false WHERE id = $1', [admitted.member.id]);
   setInMemoryMember(await profile(admitted.member.id));
   await expect(postAssist(request(assistPath, ownerCookie, assistBody)), 404);

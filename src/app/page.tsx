@@ -199,46 +199,8 @@ export default function HomePage() {
   const refreshModerationAccess = useCallback(() => retrySessionCheck(attempt => attempt + 1), []);
 
   useEffect(() => {
-    clearLegacyPrivateStorage();
-    let isMounted = true;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 8000);
-    fetch('/api/auth/me', { signal: controller.signal, cache: 'no-store' })
-      .then((res) => {
-        if (!res.ok) throw new Error('Session verification unavailable');
-        return res.json();
-      })
-      .then((data) => {
-        if (!isMounted) return;
-        if (data.authenticated && data.member) {
-          acceptSession(data.member);
-        } else if (data.authenticated === false) {
-          loseSession();
-        } else {
-          throw new Error('Unexpected session response');
-        }
-      })
-      .catch(() => {
-        if (isMounted) setSessionCheckFailed(true);
-      })
-      .finally(() => window.clearTimeout(timeout));
-    return () => {
-      isMounted = false;
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [acceptSession, loseSession, sessionCheckAttempt]);
-
-  useEffect(() => {
     if (activeModal === 'mod' && !currentUser?.is_moderator) setActiveModal(null);
   }, [activeModal, currentUser?.is_moderator]);
-
-  useEffect(() => {
-    if (!sessionCheckFailed) return;
-    const retry = () => retrySessionCheck(attempt => attempt + 1);
-    window.addEventListener('online', retry);
-    return () => window.removeEventListener('online', retry);
-  }, [sessionCheckFailed]);
 
   // Detect viewer's local timezone (formatted as GMT offset to prevent disclosing physical location)
   useEffect(() => {
@@ -295,6 +257,47 @@ export default function HomePage() {
     }
   }, [clearPrivateView]);
 
+  const refreshVerifiedRoster = useCallback(async (memberId: string, refreshPushHealth: boolean) => {
+    if (signedInId.current !== memberId) return;
+    await fetchRoster();
+    if (!refreshPushHealth || signedInId.current !== memberId) return;
+    const synced = await syncPushSubscriptionHealth().catch(() => false);
+    if (signedInId.current === memberId) setIsPushEnabled(synced);
+  }, [fetchRoster]);
+
+  useEffect(() => {
+    clearLegacyPrivateStorage();
+    let isMounted = true;
+    const viewer = signedInId.current;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    fetch('/api/auth/me', { signal: controller.signal, cache: 'no-store' })
+      .then((res) => {
+        if (!res.ok) throw new Error('Session verification unavailable');
+        return res.json();
+      })
+      .then((data) => {
+        if (!isMounted || signedInId.current !== viewer) return;
+        if (data.authenticated && data.member) {
+          acceptSession(data.member);
+          void refreshVerifiedRoster(data.member.id, viewer === data.member.id);
+        } else if (data.authenticated === false) {
+          loseSession();
+        } else {
+          throw new Error('Unexpected session response');
+        }
+      })
+      .catch(() => {
+        if (isMounted && signedInId.current === viewer) setSessionCheckFailed(true);
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [acceptSession, loseSession, refreshVerifiedRoster, sessionCheckAttempt]);
+
   useEffect(() => {
     setIsOffline(!navigator.onLine);
     const handleOnline = () => {
@@ -323,10 +326,6 @@ export default function HomePage() {
       window.removeEventListener('pageshow', handlePageShow);
     };
   }, [clearPrivateView]);
-
-  useEffect(() => {
-    if (isSessionChecked && signedInMemberId) void fetchRoster();
-  }, [fetchRoster, isSessionChecked, signedInMemberId]);
 
   // "I'm in Bed" Check-In Safe Button handler
   const handleCheckIn = useCallback(async (memberId: string): Promise<boolean> => {
@@ -587,16 +586,12 @@ export default function HomePage() {
       }
       if (auth.authenticated && auth.member) {
         acceptSession(auth.member);
-        await fetchRoster();
-        if (signedInId.current === auth.member.id) {
-          const synced = await syncPushSubscriptionHealth();
-          if (signedInId.current === auth.member.id) setIsPushEnabled(synced);
-        }
+        await refreshVerifiedRoster(auth.member.id, viewer === auth.member.id);
       }
     } catch (err) {
       console.warn('Foreground sync failed:', err);
     }
-  }, [acceptSession, fetchRoster, loseSession]);
+  }, [acceptSession, loseSession, refreshVerifiedRoster]);
 
   // Wait for the Discord session before enrolling or repairing this device.
   useEffect(() => {

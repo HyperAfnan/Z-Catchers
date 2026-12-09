@@ -41,7 +41,9 @@ function JoinPageContent() {
   const searchParams = useSearchParams();
 
   const claimRequested = searchParams.get('claim') === '1';
-  const urlError = searchParams.get('error');
+  const urlError = searchParams.get('error') || (searchParams.get('identity_changed') === '1'
+    ? 'The Discord account changed. Review the current account before continuing.'
+    : null);
 
   // Claim Mode State
   const [isClaiming, setIsClaiming] = useState(claimRequested);
@@ -130,6 +132,7 @@ function JoinPageContent() {
   // Create the Discord-linked profile
   const handleCreateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!discordUser) return;
     triggerHaptic(20);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -171,6 +174,7 @@ function JoinPageContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           option: 'new',
+          expected_discord_id: discordUser.id,
           discord_username: cleanUsername,
           journal_url: cleanJournal,
           bedtime_local: regBedtime.trim(),
@@ -184,6 +188,10 @@ function JoinPageContent() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && data.code === 'CLAIM_IDENTITY_CHANGED') {
+          window.location.replace('/join?claim=1&identity_changed=1');
+          return;
+        }
         setErrorMessage(data.error || 'Failed to create profile.');
         setSubmitting(false);
         return;

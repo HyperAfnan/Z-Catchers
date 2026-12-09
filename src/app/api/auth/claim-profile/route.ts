@@ -9,7 +9,7 @@ import {
 } from '@/lib/auth';
 import { isValidTimezone, DAY_KEYS, type WeeklySchedule } from '@/lib/timezone';
 import { DateTime } from 'luxon';
-import { getCommunityAdmission, getCommunityGuildId } from '@/lib/communityAdmission';
+import { DISCORD_ID_PATTERN, getCommunityAdmission, getCommunityGuildId } from '@/lib/communityAdmission';
 import { punishmentResponse } from '@/lib/punishments';
 
 const DISCORD_JOURNAL_REGEX = /^https:\/\/(ptb\.|canary\.)?discord\.com\/channels\/\d+\/\d+(\/\d+)?$/;
@@ -78,6 +78,7 @@ export async function POST(request: Request) {
     }
     const {
       option,
+      expected_discord_id,
       discord_username,
       discord_handle,
       journal_url,
@@ -111,7 +112,17 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Prevent duplicate claims: verify no active member already has this discordId
+    if (typeof expected_discord_id !== 'string' || !DISCORD_ID_PATTERN.test(expected_discord_id)) {
+      return punishmentResponse({ error: 'Review the Discord account before creating a profile.' }, 400);
+    }
+    if (expected_discord_id !== payload.discordId) {
+      return punishmentResponse({
+        code: 'CLAIM_IDENTITY_CHANGED',
+        error: 'The Discord account changed. Review the current account before continuing.',
+      }, 409);
+    }
+
+    // Check if this Discord account already has a profile.
     const { data: existingLinked, error: lookupError } = await supabaseAdmin
       .from('members')
       .select('*')

@@ -407,11 +407,11 @@ Manual push nags require an active member session. A friend can send a bedtime n
      * **Amber/Purple:** Excused pass or Metastrike used.
      * **Rose/Red:** Late or missed sleep check-in.
    * **Strike and Metastrike history:** Signed-in members can open dated strike and Metastrike details in My Sleep or on another active member's calendar. A strike stays on its stored sleep-cycle date even if issued after midnight. Shared sleep history shows each night's status. Exact check-in and wake times, duration, and monthly sleep summaries are available in My Sleep. Shared strike history shows dated entries, sources, and status, including replacements and removals. Request reasons and decisions remain private.
-   * **3-Pill Monthly Summary Bar:**
+   * **Monthly summary in My Sleep**
      * Average Sleep Duration (e.g., `7h 32m`)
      * Average Bed & Wake Times (e.g., `23:18 → 07:05`, calculated circular across midnight)
      * On-Time Percentage (e.g., `92%`)
-   * **Selected Day Inspector Card:** Shows target vs. actual bedtime and wake-up timestamps, wake source badge (`☀️ Instant Button` vs. `✏️ Manual Entry`), duration, and an inline manual time editor for self-adjustments.
+   * **Day inspector in My Sleep.** Shows target vs. actual bedtime and wake-up timestamps, wake source badge (`☀️ Instant Button` vs. `✏️ Manual Entry`), duration, and an inline manual time editor for self-adjustments.
 
 ## 6. Phased Feature Roadmap
 

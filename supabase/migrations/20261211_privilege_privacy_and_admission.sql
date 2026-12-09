@@ -6,6 +6,10 @@ ALTER TABLE public.members ADD COLUMN admission_recheck boolean NOT NULL DEFAULT
 -- Previously linked profiles retain their admission. New profiles verify again on sign-in.
 ALTER TABLE public.members ALTER COLUMN admission_recheck SET DEFAULT true;
 
+-- The older app inserts directly with service_role. The admission RPC runs as
+-- its database owner and keeps enrollment open only through the checked path.
+REVOKE INSERT ON TABLE public.members FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE TABLE public.community_admission_exceptions (
   discord_id text PRIMARY KEY CHECK (discord_id ~ '^[0-9]{1,20}$'),
   approved_at timestamptz NOT NULL DEFAULT statement_timestamp()
@@ -185,7 +189,8 @@ BEGIN
   IF p_actor_id = p_target_id THEN
     RAISE SQLSTATE 'PT400' USING MESSAGE = 'Choose another member to help.';
   END IF;
-  PERFORM 1 FROM public.members WHERE id IN (p_actor_id, p_target_id) ORDER BY id FOR SHARE;
+  PERFORM 1 FROM public.members WHERE id IN (p_actor_id, p_target_id)
+    ORDER BY (role = 'owner') DESC, id FOR SHARE;
   IF NOT EXISTS (SELECT FROM public.members WHERE id = p_target_id AND is_active) THEN
     RAISE SQLSTATE 'PT404' USING MESSAGE = 'Member not found.';
   END IF;

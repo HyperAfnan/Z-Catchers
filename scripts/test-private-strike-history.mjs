@@ -190,6 +190,7 @@ try {
   await db.query('UPDATE public.members SET pending_timezone = NULL, pending_effective_at = NULL WHERE id = $1', [member.id]);
 
   let failHistory = false;
+  let failMemberLookup = false;
   server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     const url = new URL(req.url, 'http://localhost');
@@ -212,6 +213,9 @@ try {
         }
         case '/rest/v1/members': {
           const id = url.searchParams.get('id')?.slice(3);
+          if (id && failMemberLookup) {
+            return res.writeHead(503).end(JSON.stringify({ code: '57014', message: 'member read unavailable' }));
+          }
           const { rows } = id ? await db.query('SELECT * FROM public.members WHERE id = $1', [id])
             : await db.query('SELECT * FROM public.members WHERE is_active');
           for (const profile of rows) {
@@ -265,6 +269,7 @@ try {
   const { GET: getStrikes } = await import('../src/app/api/members/strikes/route.ts');
   const { GET: getSleep } = await import('../src/app/api/members/sleep-history/route.ts');
   const { GET: getRoster } = await import('../src/app/api/members/route.ts');
+  const { GET: getAssist, POST: postAssist } = await import('../src/app/api/members/nag-assist/route.ts');
   const { getSleepCycleDate } = await import('../src/lib/sleepEngine.ts');
   const request = (who, extra = '', discordId = who?.discord_id) => new Request(
     'http://localhost/api/members/strikes?month=2026-11' + extra,
@@ -355,6 +360,19 @@ try {
       }
     }
     assert.doesNotMatch(JSON.stringify(body), /metastrike_reason|roster secret/i);
+  }
+
+  const assistUrl = 'http://localhost/api/members/nag-assist';
+  const assistHeaders = request(other).headers;
+  // A dependency failure must remain distinguishable from an unknown UUID.
+  failMemberLookup = true;
+  try {
+    assert.equal((await getAssist(new Request(`${assistUrl}?sleeper_id=${member.id}`, { headers: assistHeaders }))).status, 503);
+    assert.equal((await postAssist(new Request(assistUrl, {
+      method: 'POST', headers: assistHeaders, body: JSON.stringify({ sleeper_id: member.id }),
+    }))).status, 503);
+  } finally {
+    failMemberLookup = false;
   }
 
   await db.query('DELETE FROM public.members WHERE id = $1', [member.id]);

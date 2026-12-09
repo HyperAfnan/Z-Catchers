@@ -325,10 +325,14 @@ async function run() {
   // -------------------------------------------------------------
   console.log('\n--- 5. Sleep Engine Immediate State Transitions ---');
   const sharedCheckin = { ...mockTestMember, timezone: 'UTC', bedtime_local: '22:00', wake_time_local: '06:00',
-    is_in_bed: true, is_woke_up: false, in_bed_at: null, shared_checkin_cycle_date: '2026-12-01' };
+    is_in_bed: true, is_woke_up: false, in_bed_at: null,
+    shared_checkin_cycle_date: '2026-12-01', shared_checkin_valid_until: '2026-12-02T15:02:00Z' };
   const sharedState = computeMemberState(sharedCheckin, 'UTC', DateTime.fromISO('2026-12-02T15:00:00Z'));
   testAssert(sharedState.bucket === 'SLEEPING' && sharedState.sleepCycleDate === '2026-12-01',
     'Shared sleep status preserves the active check-in cycle without revealing its timestamp');
+  const staleState = computeMemberState(sharedCheckin, 'UTC', DateTime.fromISO('2026-12-02T15:02:00Z'));
+  testAssert(!staleState.checkedInEarly && staleState.sleepCycleDate === '2026-12-02',
+    'An offline shared check-in expires at the freshness deadline');
   const nextSharedCycle = computeMemberState(sharedCheckin, 'UTC', DateTime.fromISO('2026-12-02T21:30:00Z'));
   testAssert(nextSharedCycle.bucket === 'WINDING_DOWN' && nextSharedCycle.sleepCycleDate === '2026-12-02',
     'An earlier shared check-in does not apply to the new cycle');

@@ -59,6 +59,23 @@ function sql(input) {
   return execFileSync('docker', psql, { input, encoding: 'utf8' }).trim();
 }
 
+// Operator-only rows are seeded through the disposable database, outside app enrollment.
+function seedMember(profile) {
+  const data = JSON.stringify(profile).replaceAll("'", "''");
+  return JSON.parse(sql(`
+    WITH supplied AS (SELECT '${data}'::jsonb AS fields), seeded AS (
+      INSERT INTO public.members (discord_username, discord_id, journal_url, bedtime_local, wake_time_local,
+        timezone, role, is_active, created_at, strike_cycle_month)
+      SELECT fields->>'discord_username', fields->>'discord_id', fields->>'journal_url',
+        fields->>'bedtime_local', fields->>'wake_time_local', fields->>'timezone',
+        coalesce(fields->>'role', 'member'), coalesce((fields->>'is_active')::boolean, true),
+        coalesce((fields->>'created_at')::timestamptz, now()),
+        coalesce(fields->>'strike_cycle_month', to_char(now(), 'YYYY-MM'))
+      FROM supplied RETURNING id, discord_username
+    ) SELECT to_jsonb(seeded) FROM seeded
+  `));
+}
+
 function sqlSession(name) {
   const child = spawn('docker', psql);
   let output = '';
@@ -258,6 +275,7 @@ sql(readFileSync('supabase/migrations/20261130_private_strike_history.sql', 'utf
 sql(readFileSync('supabase/migrations/20261208_privilege_schedule_safety.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8'));
+assert.equal(sql("SELECT has_table_privilege('service_role', 'public.members', 'INSERT')"), 'f');
 assert.equal(cutoverQueue(), queuedBeforeCutover);
 assert.equal(sql("SELECT id, discord_id, is_active FROM public.members WHERE role = 'owner'"),
   `${cutoverOwnerId}|${discordAccounts.owner}|t`);
@@ -355,9 +373,9 @@ try {
     { name: 'quiet-before-bed', offset: 10, personal: false, community: true },
     { name: 'rested', offset: -120, personal: true, community: true },
   ];
-  const { data: members } = await db.from('members').insert(fixtures.map(({ name, offset }) => {
+  const members = fixtures.map(({ name, offset }) => {
     const bed = local.plus({ minutes: offset });
-    return {
+    return seedMember({
       discord_username: name,
       discord_id: discordAccounts[name] ?? null,
       journal_url: 'https://discord.com/channels/123/456',
@@ -366,8 +384,8 @@ try {
       wake_time_local: bed.plus({ hours: 8 }).toFormat('HH:mm'),
       created_at: now.minus({ hours: 3 }).toISO(),
       strike_cycle_month: local.toFormat('yyyy-MM'),
-    };
-  })).select('id,discord_username').throwOnError();
+    });
+  });
   const memberId = name => members.find(member => member.discord_username === name).id;
   const cycle = local.toISODate();
   const regularId = memberId('overdue');
@@ -523,13 +541,18 @@ try {
   const join = new URL(callback.headers.get('location'));
   assert.equal(join.href, appOrigin + '/join?claim=1');
   const onboardingCookie = cookieFrom(callback, 'zcatchers_claim_token');
-  await post('/api/auth/claim-profile', onboardingCookie, { ...profile, journal_url: 123 }, 400);
-  await post('/api/auth/claim-profile', onboardingCookie, { ...profile, wake_time_local: profile.bedtime_local }, 400);
+  const reviewedClaim = { ...profile, expected_discord_id: discordAccounts.newcomer };
+  assert.equal((await getTaskData('/api/auth/claim-profile', onboardingCookie)).discordUser.id, discordAccounts.newcomer);
+  assert.equal((await post('/api/auth/claim-profile', onboardingCookie, {
+    ...reviewedClaim, expected_discord_id: discordAccounts.overdue,
+  }, 409)).code, 'CLAIM_IDENTITY_CHANGED');
+  await post('/api/auth/claim-profile', onboardingCookie, { ...reviewedClaim, journal_url: 123 }, 400);
+  await post('/api/auth/claim-profile', onboardingCookie, { ...reviewedClaim, wake_time_local: profile.bedtime_local }, 400);
   await post('/api/auth/claim-profile', onboardingCookie, {
-    ...profile, weekly_schedule: { mon: { bedtime: 123, wake_time: '07:00' } },
+    ...reviewedClaim, weekly_schedule: { mon: { bedtime: 123, wake_time: '07:00' } },
   }, 400);
   const { member: newcomer, token: browserToken } = await post('/api/auth/claim-profile', onboardingCookie, {
-    ...profile, timezone: 'UTC', option: 'new',
+    ...reviewedClaim, timezone: 'UTC', option: 'new',
   }, 201);
   assert.equal(browserToken, undefined);
   const newcomerCookie = await signIn('newcomer', newcomer.id, false, 'member');
@@ -557,9 +580,9 @@ try {
   await post('/api/mod', regularCookie, { action: 'verify' }, 403);
   const moderatorSessions = new Map();
   for (const account of ['database-mod', 'second-mod']) {
-    const { data: moderator } = await db.from('members').insert({
+    const moderator = seedMember({
       ...profile, role: 'moderator', discord_username: account, discord_id: discordAccounts[account],
-    }).select('id').single().throwOnError();
+    });
     const cookie = await signIn(account, moderator.id, true, 'moderator');
     moderatorSessions.set(account, cookie);
     assert.equal((await fetch(appOrigin + '/api/mod', { headers: { Cookie: cookie } })).status, 200);
@@ -575,9 +598,9 @@ try {
   const secondModCookie = moderatorSessions.get('second-mod');
 
   for (const [account, role] of [['inactive-member', 'member'], ['inactive-mod', 'moderator']]) {
-    await db.from('members').insert({
+    seedMember({
       ...profile, role, is_active: false, discord_username: account, discord_id: discordAccounts[account],
-    }).throwOnError();
+    });
     const callback = await discordCallback(account);
     assert.ok(!callback.headers.getSetCookie().some(header => /^zcatchers_session=[^;]/.test(header)),
       `${role} fixture must not get a session while inactive`);

@@ -101,7 +101,9 @@ export interface Member {
   in_bed_at?: string | null;
   streak_days?: number;
   nag_assists_count?: number;
+  nag_assists_cycle_date?: string;
   shared_checkin_cycle_date?: string;
+  shared_checkin_valid_until?: string;
   tonight_strike_log?: Omit<ActiveNightlyStrikeLog, 'reason'> | null;
   convertible_strike_log?: Omit<ActiveNightlyStrikeLog, 'reason'> | null;
   open_punishment_count?: number | null;
@@ -724,6 +726,13 @@ export function clearInMemoryMembers(): void {
   memoryMembers.clear();
 }
 
+export class MemberNotFoundError extends Error {
+  constructor() {
+    super('Member not found');
+    this.name = 'MemberNotFoundError';
+  }
+}
+
 /**
  * Safely fetches a member by ID, checking live Supabase first and falling back to in-memory store.
  */
@@ -752,7 +761,7 @@ export async function getMemberByIdSafe(
       }
       if (!error) {
         memoryMembers.delete(memberId);
-        return { data: null, error: new Error('Member not found') };
+        return { data: null, error: new MemberNotFoundError() };
       }
       if (options.requireFresh) return { data: null, error };
     } catch (err: any) {
@@ -765,7 +774,7 @@ export async function getMemberByIdSafe(
   if (inMem) {
     return { data: inMem, error: null };
   }
-  return { data: null, error: new Error('Member not found') };
+  return { data: null, error: new MemberNotFoundError() };
 }
 
 /**

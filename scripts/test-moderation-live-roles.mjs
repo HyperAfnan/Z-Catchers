@@ -78,7 +78,7 @@ const parameters = {
   get_member_punishments: ['p_member_id', 'p_discord_id', 'p_details'],
   read_member_session: ['p_token_digest', 'p_idle_seconds', 'p_touch'],
   set_moderator_with_session: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds',
-    'p_target_id', 'p_expected_role', 'p_new_role'],
+    'p_target_id', 'p_expected_role', 'p_new_role', 'p_expected_discord_id', 'p_expected_access_version'],
   delete_member_with_session: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds', 'p_target_id'],
   set_member_active: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds', 'p_target_id',
     'p_expected_active', 'p_expected_access_version', 'p_active'],
