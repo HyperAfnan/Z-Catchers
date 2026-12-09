@@ -130,7 +130,7 @@ Verify the correct production project and recovery point, then apply pending mig
 
 With an Owner and a Moderator, open **Mod Panel → Roster → Edit strikes** and verify the dated controls against a controlled profile. Confirm the current balance and correction history after a permitted test write. With a signed-in Member, open a different active profile and check the strike and Metastrike markers, timestamps and month navigation. The punishment cutover and reviewed Metastrike switches follow their existing release steps.
 
-## Owner task exception
+## Owner task exception before privilege hardening Phase 1
 
 The Owner can see their own tasks in My Sleep. Before assigning, editing, or completing an Owner task, the release owner must approve an independent, authorized database operator and record that approval privately. Record the task ID, evidence, intended action, reviewer and operator reference. In the operator session, verify the task belongs to the current Owner and lock the rollout and member for the transaction. Use the existing task state machine with the identified operator as the audit actor. Verify the resulting action and member-visible task state, then record the outcome. For dated strike corrections, the Owner can use **Edit strikes** on any roster row. Moderators can use it on every row except their own.
 
@@ -165,7 +165,13 @@ RETURNING activated_at, screens_visible, reviewed_metastrikes_required, metastri
 
 Reviewers confirm the nightly source shown by the queue. A source conflict requires a refresh. If the original source was replaced with a different strike, decline with an explanation and let the member submit against the new source while the date is eligible. Apply `20261207_single_metastrike_approval.sql` before deploying the one-tap review. Approve a request after cutoff while the nightly outcome is unknown. Verify it leaves the queue immediately and keeps one slot reserved. Run dispatch and check that a missed night uses one pass and a clear night releases the reservation. Repeat dispatch and verify the same balance and original reviewer. Staff can see an assigned task on hold and the saved instructions remain available during review.
 
-After applying `20261205_owner_metastrike_review.sql`, check that the Owner can submit while intake is open. With a controlled Owner request, verify that a Moderator can see it in **Mod Panel → Metastrikes** and decide it. Confirm the reviewer is recorded on approval, an approved request charges one slot, and the Owner cannot see or decide the request in their staff queue. Verify that a Moderator request remains visible to the Owner and is hidden from other Moderators.
+For releases with `20261205_owner_metastrike_review.sql` installed before privilege hardening Phase 1, verify that the Owner can submit while intake is open and a Moderator can see and decide the request. Confirm that an approval records the reviewer and charges one slot. At this stage the Owner's request is hidden from their own staff queue, and Moderator requests are visible to the Owner and hidden from other Moderators. Use the Phase 1 checks below once the two privilege hardening migrations are installed.
+
+### Verify privilege hardening Phase 1
+
+1. Verify that `20261207_single_metastrike_approval.sql` is installed, then apply `20261208_privilege_schedule_safety.sql` and `20261209_privilege_staff_accountability.sql` in that order before deploying the app.
+2. In **Mod Panel → Metastrikes**, check that the Owner can decide their own request and that one Moderator can decide another Moderator's request or the Owner's. Confirm a Moderator's own request is absent from their staff queue. Verify the saved reviewer and one pass charge for an eligible approval.
+3. In **Mod Panel → Punishments**, confirm the Owner's existing task appears under its original ID and retains its action history. The Owner can manage their own task, and Moderators can manage tasks for other Moderators and the Owner. Verify ordinary sign-in and scheduler health on the existing deployment.
 
 ### Pause intake and recover
 

@@ -397,7 +397,9 @@ try {
   assert.ok((await queue(owner)).items.some(item => item.id === ownerSelfRequest.item.id));
   assert.equal((await queue(mod, ownerSelfRequest.item.id)).item.member_id, owner.id);
   const ownerDecision = await decide(owner, ownerSelfRequest.item, 'approve', null, null, await context(owner, ownerSelfCycle));
-  assert.ok(['approved', 'checking'].includes(ownerDecision.item.status));
+  assert.equal(ownerDecision.item.status, 'approved');
+  assert.equal(ownerDecision.item.quota.used, ownerSelfRequest.quota.used + 1);
+  assert.equal(ownerDecision.item.quota.reserved, ownerSelfRequest.quota.reserved - 1);
   await rejects(decide(mod, ownerSelfRequest.item, 'approve'), 'PT409');
   assert.equal((await decide(owner, ownerSelfRequest.item, 'approve')).item.reviewer_id, owner.id);
   assert.equal((await first(`SELECT count(*)::integer AS count FROM public.moderation_actions

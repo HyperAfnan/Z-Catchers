@@ -11,6 +11,7 @@ export const BEDTIME_GRACE_MINUTES = 10;
 
 /** Cooldown shared by all manual reminders for a sender, recipient, and sleep cycle. */
 export const MANUAL_NAG_COOLDOWN_SECONDS = 5 * 60;
+export const SLEEP_CHECK_IN_STALE_HOURS = 16;
 export type { DayKey, DailySchedule, WeeklySchedule };
 
 export const DAY_KEYS: readonly DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -1459,7 +1460,7 @@ export function resolveActiveSleepCycle(
     const inBedRef = member.in_bed_at
       ? DateTime.fromISO(member.in_bed_at, { zone: sleeperNow.zone })
       : ySched.bedtimeDateTime;
-    const stalenessLimit = (inBedRef.isValid ? inBedRef : ySched.bedtimeDateTime).plus({ hours: 16 });
+    const stalenessLimit = (inBedRef.isValid ? inBedRef : ySched.bedtimeDateTime).plus({ hours: SLEEP_CHECK_IN_STALE_HOURS });
     yEnd = DateTime.max(ySched.wakeDateTime, DateTime.min(stalenessLimit, todayWindDownStart));
   } else if (hasWokeUpForYesterday) {
     // Member woke up: keep yesterday's cycle active for post-wake window (up to 4 hours or until today's wind-down)

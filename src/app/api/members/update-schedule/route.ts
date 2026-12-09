@@ -3,6 +3,7 @@ import { isSupabaseConfigured, isTestMemberFixture, supabaseAdmin, Member, updat
 import { ownsDiscordProfile, sanitizeMember, getRequestSessionMemberId } from '@/lib/auth';
 import { isValidTimezone, formatGmtOffset, DAY_KEYS, type DayKey, type WeeklySchedule, type DailySchedule } from '@/lib/timezone';
 import { checkCooldownPromotion, getScheduleCooldownEffectiveAt } from '@/lib/sleepEngine';
+import { pendingScheduleSnapshot } from '@/lib/pendingSchedule';
 import { DateTime } from 'luxon';
 
 const DISCORD_JOURNAL_REGEX = /^https:\/\/(ptb\.|canary\.)?discord\.com\/channels\/\d+\/\d+(\/\d+)?$/;
@@ -286,9 +287,6 @@ export async function POST(request: Request) {
     let cooldownApplied = false;
 
     if (scheduleHasChanged) {
-      if (scheduleDue) {
-        return NextResponse.json({ error: 'Your last schedule is taking effect. Refresh and try again shortly.' }, { status: 409 });
-      }
       const effectiveAt = getScheduleCooldownEffectiveAt(nowUtc);
       updates.pending_bedtime_local = syncBedtime;
       updates.pending_wake_time_local = syncWakeTime;
@@ -305,8 +303,18 @@ export async function POST(request: Request) {
       ? await supabaseAdmin.rpc('queue_own_schedule', {
         p_member_id: member_id, p_discord_id: currentMember.discord_id,
         p_expected_updated_at: currentMember.updated_at, p_updates: updates,
+        p_expected_revision: currentMember.strike_schedule_revision,
+        p_expected_pending: pendingScheduleSnapshot(memberData as Member), p_reviewed_due: scheduleDue,
       })
-      : await updateMemberSafe(member_id, updates, {
+      : await updateMemberSafe(member_id, cooldownApplied && scheduleDue ? {
+        bedtime_local: currentMember.bedtime_local,
+        wake_time_local: currentMember.wake_time_local,
+        timezone: currentMember.timezone,
+        weekend_bedtime_local: currentMember.weekend_bedtime_local,
+        weekend_wake_time_local: currentMember.weekend_wake_time_local,
+        weekly_schedule: currentMember.weekly_schedule,
+        ...updates,
+      } : updates, {
         conditions: { is_active: true, discord_id: currentMember.discord_id, updated_at: currentMember.updated_at },
       });
 

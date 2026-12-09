@@ -127,20 +127,29 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.queue_own_schedule(
-  p_member_id uuid, p_discord_id text, p_expected_updated_at timestamptz, p_updates jsonb
+  p_member_id uuid, p_discord_id text, p_expected_updated_at timestamptz, p_updates jsonb,
+  p_expected_revision integer, p_expected_pending jsonb, p_reviewed_due boolean
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   m public.members;
   queued public.members;
   now_at timestamptz;
+  was_due boolean;
 BEGIN
   SELECT * INTO m FROM public.members
     WHERE id = p_member_id AND discord_id = p_discord_id AND is_active FOR NO KEY UPDATE;
   IF NOT FOUND THEN RAISE SQLSTATE 'PT403' USING MESSAGE = 'This profile is no longer available.'; END IF;
   now_at := clock_timestamp();
-  IF m.updated_at IS DISTINCT FROM p_expected_updated_at OR m.pending_effective_at <= now_at THEN
+  was_due := COALESCE(m.pending_effective_at <= now_at, false);
+  IF m.updated_at IS DISTINCT FROM p_expected_updated_at
+    OR m.strike_schedule_revision IS DISTINCT FROM p_expected_revision
+    OR NOT public.pending_schedule_matches(m, p_expected_pending)
+    OR was_due IS DISTINCT FROM p_reviewed_due THEN
     RAISE SQLSTATE 'PT409' USING MESSAGE = 'Your schedule changed. Refresh and try again.';
   END IF;
+  -- The API compared the new submission with the effective schedule at this revision.
+  -- Save that version before queueing the next one, under the same profile lock.
+  IF was_due THEN m := public.apply_reviewed_schedule(m, true); END IF;
   queued := jsonb_populate_record(m, p_updates);
   UPDATE public.members SET discord_username = queued.discord_username, discord_handle = queued.discord_handle,
     journal_url = queued.journal_url, pending_bedtime_local = queued.pending_bedtime_local,
@@ -148,7 +157,7 @@ BEGIN
     pending_weekend_bedtime_local = queued.pending_weekend_bedtime_local,
     pending_weekend_wake_time_local = queued.pending_weekend_wake_time_local,
     pending_weekly_schedule = queued.pending_weekly_schedule, pending_effective_at = now_at + interval '48 hours',
-    updated_at = now_at WHERE id = m.id RETURNING * INTO m;
+    updated_at = clock_timestamp() WHERE id = m.id RETURNING * INTO m;
   RETURN to_jsonb(m);
 END;
 $$;
@@ -162,13 +171,16 @@ BEGIN
   SELECT * INTO m FROM public.members
     WHERE id = p_member_id AND discord_id = p_discord_id AND is_active FOR NO KEY UPDATE;
   IF NOT FOUND THEN RAISE SQLSTATE 'PT403' USING MESSAGE = 'This profile is no longer available.'; END IF;
-  PERFORM public.assert_reviewed_schedule(m, p_expected_pending);
   IF p_cycle IS NOT NULL THEN
+    IF NOT public.pending_schedule_matches(m, p_expected_pending) THEN
+      RAISE SQLSTATE 'PT409' USING MESSAGE = 'The pending schedule changed. Refresh and review it again.';
+    END IF;
     IF m.updated_at IS DISTINCT FROM p_expected_updated_at THEN
       RAISE SQLSTATE 'PT409' USING MESSAGE = 'The sleep record changed. Refresh and review it again.';
     END IF;
-    RETURN to_jsonb(public.cancel_sleep_check_in(m.id, p_cycle, true));
+    RETURN to_jsonb(public.cancel_sleep_check_in(m.id, p_cycle, COALESCE(m.pending_effective_at > clock_timestamp(), false)));
   END IF;
+  PERFORM public.assert_reviewed_schedule(m, p_expected_pending);
   RETURN to_jsonb(public.apply_reviewed_schedule(m, false));
 END;
 $$;
@@ -180,8 +192,11 @@ CREATE OR REPLACE FUNCTION public.moderate_cancel_pending_check_in(
 DECLARE
   m public.members := public.lock_staff_roster_target(p_actor_id, p_actor_discord_id, p_target_id, false, true);
 BEGIN
-  PERFORM public.assert_reviewed_schedule(m, p_expected_pending);
-  RETURN public.moderate_sleep(p_actor_id, p_actor_discord_id, p_target_id, 'cancel_pending_and_checkin', p_cycle,
+  IF NOT public.pending_schedule_matches(m, p_expected_pending) THEN
+    RAISE SQLSTATE 'PT409' USING MESSAGE = 'The pending schedule changed. Refresh and review it again.';
+  END IF;
+  RETURN public.moderate_sleep(p_actor_id, p_actor_discord_id, p_target_id,
+    CASE WHEN m.pending_effective_at > clock_timestamp() THEN 'cancel_pending_and_checkin' ELSE 'cancel_checkin' END, p_cycle,
     p_now, p_expected_updated_at);
 END;
 $$;
@@ -355,12 +370,12 @@ REVOKE ALL ON FUNCTION public.lock_staff_target(uuid,text,uuid),
   FROM PUBLIC, anon, authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.promote_due_schedule(uuid,integer,jsonb,timestamptz),
-  public.queue_own_schedule(uuid,text,timestamptz,jsonb),
+  public.queue_own_schedule(uuid,text,timestamptz,jsonb,integer,jsonb,boolean),
   public.cancel_own_pending_schedule(uuid,text,jsonb,date,timestamptz),
   public.moderate_cancel_pending_check_in(uuid,text,uuid,date,timestamptz,timestamptz,jsonb),
   public.read_member_strike_projection(uuid,timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.promote_due_schedule(uuid,integer,jsonb,timestamptz),
-  public.queue_own_schedule(uuid,text,timestamptz,jsonb),
+  public.queue_own_schedule(uuid,text,timestamptz,jsonb,integer,jsonb,boolean),
   public.cancel_own_pending_schedule(uuid,text,jsonb,date,timestamptz),
   public.moderate_cancel_pending_check_in(uuid,text,uuid,date,timestamptz,timestamptz,jsonb),
   public.read_member_strike_projection(uuid,timestamptz) TO service_role;

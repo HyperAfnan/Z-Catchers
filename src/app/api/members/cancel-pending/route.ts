@@ -69,10 +69,13 @@ export async function POST(request: Request) {
     // Requests that omit action/type retain schedule-only cancellation behavior and preserve active check-in/sleep data.
     const shouldCancelInBed = isCancelInBedRequested;
     const reviewedPending = isPendingScheduleSnapshot(body.expected_pending) ? body.expected_pending : null;
+    if (body.expected_pending === undefined && member.pending_effective_at) {
+      return NextResponse.json({ error: 'Reload the page, review the pending schedule, and try again.' }, { status: 409 });
+    }
     if (!reviewedPending && (body.expected_pending != null || member.pending_effective_at)) {
       return NextResponse.json({ error: 'The pending schedule changed. Refresh and review it again.' }, { status: 409 });
     }
-    if (explicitStaffAction && shouldCancelInBed) {
+    if (staff && shouldCancelInBed) {
       const stale = checkStaffSleepVersion(member, body.expected_updated_at);
       if (stale) return stale;
     }
@@ -112,7 +115,7 @@ export async function POST(request: Request) {
       const { data, error } = shouldCancelInBed
         ? await supabaseAdmin.rpc('moderate_cancel_pending_check_in', {
             ...identity, p_target_id: member.id, p_cycle: localDate,
-            p_now: nowUtc.toISO(), p_expected_updated_at: member.updated_at, p_expected_pending: pending,
+            p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_expected_pending: pending,
           })
         : await supabaseAdmin.rpc('moderate_roster_member', {
             ...identity, p_target_id: member.id, p_action: 'cancel_cooldown',
@@ -137,9 +140,12 @@ export async function POST(request: Request) {
       if (shouldCancelInBed) removeInMemorySleepLog(member.id, localDate);
       updatedMember = shouldCancelInBed ? { ...data, is_in_bed: false, in_bed_at: null, is_woke_up: false } : data;
     } else {
-      if (JSON.stringify(pendingScheduleSnapshot(member)) !== JSON.stringify(pending) ||
-          (member.pending_effective_at && activeMember !== member)) {
+      const due = activeMember !== member;
+      if (JSON.stringify(pendingScheduleSnapshot(member)) !== JSON.stringify(pending) || (due && !shouldCancelInBed)) {
         return NextResponse.json({ error: 'The pending schedule changed. Refresh and review it again.' }, { status: 409 });
+      }
+      if (due) {
+        for (const field of Object.keys(pending)) delete updateFields[field];
       }
       const { data, error } = await updateMemberSafe(targetMemberId, updateFields, {
         conditions: { is_active: true, discord_id: member.discord_id, updated_at: member.updated_at },
@@ -167,10 +173,12 @@ export async function POST(request: Request) {
     }
     const streakDays = calculateSleepStreak(checkinDates, sleeperNow);
 
-    const hasSchedulePending = Boolean(member.pending_bedtime_local || member.pending_effective_at);
-    const message = hasSchedulePending
+    const cancelledSchedule = Boolean(member.pending_effective_at && !updatedMember.pending_effective_at);
+    const message = cancelledSchedule && shouldCancelInBed
+      ? 'Pending schedule and check-in cancelled.'
+      : cancelledSchedule
       ? 'Pending schedule change cancelled. Existing schedule remains active.'
-      : 'Pending in-bed state cancelled. Status restored based on current schedule.';
+      : 'Check-in cancelled.';
 
     const resolvedIsInBed = Boolean(updatedMember.is_in_bed);
     const resolvedIsWokeUp = Boolean(updatedMember.is_woke_up);
@@ -179,7 +187,7 @@ export async function POST(request: Request) {
       success: true,
       message,
       member: sanitizeMember({
-        ...(updatedMember as Member),
+        ...checkCooldownPromotion(updatedMember, nowUtc).activeMember,
         streak_days: streakDays,
         is_in_bed: resolvedIsInBed,
         is_woke_up: resolvedIsWokeUp,

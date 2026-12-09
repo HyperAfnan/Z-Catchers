@@ -1359,19 +1359,36 @@ try {
   console.log('Verified late approval and concurrent nightly settlement through the reviewed request API.');
 
   sql(readFileSync('supabase/migrations/20261209_privilege_staff_accountability.sql', 'utf8'));
-  const phaseMember = raceMember('Due Schedule Fixture');
-  sql(`UPDATE public.members SET pending_effective_at = clock_timestamp() - interval '1 minute',
-    pending_bedtime_local = '01:30', pending_timezone = 'Asia/Kolkata' WHERE id = '${phaseMember}'`);
+  const phaseMonth = DateTime.utc().setZone('Asia/Kolkata').startOf('month');
+  const phaseMember = sql(`INSERT INTO public.members (discord_username, journal_url, bedtime_local, timezone,
+      pending_effective_at, pending_bedtime_local, pending_timezone, strike_cycle_month,
+      strikes_used, strikes_count, metastrikes_used, metastrikes_count)
+    VALUES ('Due Schedule Fixture', 'https://discord.com/channels/123/456', '23:00', 'Pacific/Honolulu',
+      clock_timestamp() - interval '1 minute', '01:30', 'Asia/Kolkata', '${phaseMonth.minus({ months: 1 }).toFormat('yyyy-MM')}',
+      2, 2, 1, 1) RETURNING id`);
   const dueProfile = () => sql(`SELECT jsonb_build_object('revision', strike_schedule_revision,
     'pending', jsonb_object_agg(field, value)) FROM public.members,
     jsonb_each(to_jsonb(members)) AS fields(field, value)
     WHERE id = '${phaseMember}' AND left(field, 8) = 'pending_' GROUP BY strike_schedule_revision`);
   const reviewedDue = dueProfile();
+  const strikeState = () => sql(`SELECT jsonb_build_array(strike_cycle_month, strikes_used, strikes_count,
+    metastrikes_used, metastrikes_count,
+    (SELECT count(*) FROM public.strike_pass_months WHERE member_id = members.id))
+    FROM public.members WHERE id = '${phaseMember}'`);
+  const initialStrikeState = strikeState();
+  assert.deepEqual(JSON.parse(initialStrikeState).slice(1), [2, 2, 1, 1, 0]);
+  const assertRosterProjection = roster => {
+    const row = roster.members.find(member => member.id === phaseMember);
+    assert.equal(row.bedtime_local, '01:30');
+    assert.equal(row.strike_cycle_month, phaseMonth.toFormat('yyyy-MM'));
+    assert.deepEqual([row.strikes_used, row.strikes_count, row.metastrikes_used, row.metastrikes_count], [0, 0, 0, 0]);
+    assert.equal(dueProfile(), reviewedDue);
+    assert.equal(strikeState(), initialStrikeState);
+  };
   const phaseRoster = await fetch(appOrigin + '/api/members').then(response => response.json());
+  assertRosterProjection(phaseRoster);
   const staffRoster = await fetch(appOrigin + '/api/mod', { headers: { Cookie: ownerCookie } }).then(response => response.json());
-  assert.equal(phaseRoster.members.find(row => row.id === phaseMember).bedtime_local, '01:30');
-  assert.equal(staffRoster.members.find(row => row.id === phaseMember).bedtime_local, '01:30');
-  assert.equal(dueProfile(), reviewedDue);
+  assertRosterProjection(staffRoster);
   const { revision, pending: duePending } = JSON.parse(reviewedDue);
   const promoteDue = `SELECT COALESCE(public.promote_due_schedule('${phaseMember}', ${revision},
     '${JSON.stringify(duePending)}', clock_timestamp()), 'null'::jsonb)`;

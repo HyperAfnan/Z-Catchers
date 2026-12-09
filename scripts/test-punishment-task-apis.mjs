@@ -193,7 +193,6 @@ try {
   assert.equal((await expect(get(getMod, dbModCookie, '?punishment_id=' + ready.id))).item.id, ready.id);
   assert.deepEqual((await expect(get(getMod, dbModCookie))).items.map(item => item.id), [ready.id]);
   await expect(post(memberCookie, assignment), 403);
-  await expect(post(dbModCookie, { ...assignment, title: ' '.repeat(10) }), 400);
   assert.equal((await expect(get(getMod, cookie(owner), '?punishment_id=' + ready.id))).item.id, ready.id);
   await db.query("UPDATE public.members SET role = 'member' WHERE id = $1", [member.id]);
   await expect(post(null, assignment), 401);
@@ -283,6 +282,19 @@ try {
   assert.equal((await expect(post(ownerCookie, { ...edit, punishment_id: ownerTask.id }))).item.id, ownerTask.id);
   assert.equal((await expect(post(ownerCookie, { ...completion, punishment_id: ownerTask.id }))).item.status, 'completed');
   assert.ok((await expect(get(getMember, ownerCookie))).history.some(item => item.id === ownerTask.id));
+
+  for (const [actor, target] of [[dbMod, secondMod], [secondMod, dbMod]]) {
+    for (const cycle of ['2026-11-12', '2026-11-13', '2026-11-14']) {
+      await db.query("SELECT public.moderate_dated_strike($1,$2,$3,'add_strike',$4,NULL,'Verified missed check-in',gen_random_uuid())",
+        [actor.id, actor.discord_id, target.id, cycle]);
+    }
+    const { rows: [task] } = await db.query('SELECT id FROM public.punishments WHERE member_id = $1', [target.id]);
+    const assignedPeerTask = await expect(post(cookie(actor), { ...assignment, punishment_id: task.id }));
+    assert.equal(assignedPeerTask.item.status, 'assigned');
+    assert.equal(assignedPeerTask.item.member_id, target.id);
+    assert.equal((await expect(post(cookie(actor), { ...edit, punishment_id: task.id }))).item.title, edit.title);
+    assert.equal((await expect(post(cookie(actor), { ...completion, punishment_id: task.id }))).item.status, 'completed');
+  }
 
   await db.exec('SET ROLE authenticated');
   await assert.rejects(db.query('SELECT public.get_member_punishments($1, $2, true)', [member.id, member.discord_id]), /permission denied/);

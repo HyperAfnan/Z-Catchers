@@ -303,6 +303,8 @@ export function ModDrawer({
     if (confirmation && (!selectedMember || !canManage(selectedMember) || rosterRefreshFailed ||
       selectedMember.role !== confirmation.member.role || selectedMember.is_active !== confirmation.member.is_active ||
       selectedMember.is_in_bed !== confirmation.member.is_in_bed ||
+      (confirmation.action === 'wake' && (selectedMember.updated_at !== confirmation.member.updated_at ||
+        selectedMember.in_bed_at !== confirmation.member.in_bed_at)) ||
       selectedMember.last_notified_cycle_date !== confirmation.member.last_notified_cycle_date ||
       selectedMember.last_wake_cycle_date !== confirmation.member.last_wake_cycle_date)) setConfirmation(null);
   }, [isOwner, activeTab, selectedMemberId, selectedMember, editingMember, activeEditor, strikeReviewMemberId,
@@ -916,8 +918,9 @@ export function ModDrawer({
     const presentTime = (bedtime: string, wake: string) => (
       <span className="tabular-nums">{bedtime} bedtime · {wake} wake</span>
     );
-    const confirmAction = (action: MemberAction, label: string, prompt: string, run: () => Promise<void>) => {
-      const confirming = confirmation?.action === action && confirmation.member.role === member.role && confirmation.member.is_active === member.is_active;
+    const confirmAction = (action: MemberAction, label: string, prompt: string, run: (reviewed: Member) => Promise<void>) => {
+      const confirming = confirmation?.action === action && confirmation.member.id === member.id &&
+        confirmation.member.role === member.role && confirmation.member.is_active === member.is_active;
       const id = `mod-member-confirm-${action}`;
       return (
         <div className="space-y-2">
@@ -937,7 +940,7 @@ export function ModDrawer({
                 <button type="button" className={primaryButton + ' !bg-status-coral'} disabled={busy} onClick={() => {
                   setConfirmation(null);
                   focusControl('mod-member-heading');
-                  void run();
+                  void run(confirmation.member);
                 }}>Confirm</button>
                 <button type="button" id={`${id}-cancel`} className={secondaryButton} onClick={() => {
                   setConfirmation(null);
@@ -1001,7 +1004,7 @@ export function ModDrawer({
           </div>
           {allowed && member.is_active && (member.is_in_bed || (member.last_notified_stage === 'IN_BED_EARLY' &&
             member.last_notified_cycle_date !== member.last_wake_cycle_date)) &&
-            confirmAction('wake', 'Wake Up / Undo Sleep', 'Undo the sleep check-in for', () => handleUndoSleep(member))}
+            confirmAction('wake', 'Wake Up / Undo Sleep', 'Undo the sleep check-in for', handleUndoSleep)}
         </section>
 
         {(member.can_review_strikes || canManageAccount) && (

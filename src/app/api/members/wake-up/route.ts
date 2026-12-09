@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
     const nowUtc = DateTime.utc();
     const member = checkCooldownPromotion(rawMember, nowUtc).activeMember;
-    if (explicitStaffAction) {
+    if (staff) {
       const stale = checkStaffSleepVersion(member, body.expected_updated_at);
       if (stale) return stale;
     }
@@ -360,7 +360,7 @@ export async function POST(request: Request) {
     if (staff) {
       const { data, error } = await supabaseAdmin.rpc('moderate_sleep', {
         ...staffIdentity(staff), p_target_id: member.id, p_action: 'log_wake', p_cycle: targetCycleDate,
-        p_now: nowUtc.toISO(), p_expected_updated_at: member.updated_at, p_entry: sleepEntry,
+        p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_entry: sleepEntry,
         p_guarded: guardedWake,
         p_expected_in_bed_at: guardedWake ? expectedCheckIn?.toISO() ?? null : existingInBedAt,
         p_expected_sleep_updated_at: existingLog?.updated_at ?? null,

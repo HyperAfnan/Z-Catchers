@@ -323,6 +323,26 @@ assert.equal((await wakeNag()).status, 200);
 tables.sleep_logs.length = 0;
 assert.equal((await (await wakeNag()).json()).shieldActive, true);
 
+// A change across the date line must preserve a check-in filed under the old timezone.
+Settings.now = () => Date.parse('2026-12-09T08:00Z');
+const shiftedSleeper = { ...sleeper, timezone: 'Pacific/Honolulu', bedtime_local: '23:00',
+  last_notified_stage: 'IN_BED_EARLY', last_notified_cycle_date: '2026-12-08', last_wake_cycle_date: null,
+  pending_timezone: 'Pacific/Kiritimati', pending_effective_at: '2026-12-09T07:30Z' };
+const sleeperIndex = tables.members.indexOf(sleeper);
+tables.members[sleeperIndex] = shiftedSleeper;
+tables.sleep_logs.push({ member_id: sleeper.id, cycle_date: '2026-12-08', in_bed_at: '2026-12-09T07:00Z' });
+const claimsBeforeTimezoneChange = manualClaimCalls;
+assert.equal((await (await manual()).json()).shieldActive, true);
+// Once promotion persists, the original cycle can still be found via its receipt.
+Object.assign(shiftedSleeper, { timezone: 'Pacific/Kiritimati', pending_effective_at: null });
+tables.sleep_logs.length = 0;
+tables.notification_logs.push({ member_id: sleeper.id, local_date: '2026-12-08',
+  notification_type: 'IN_BED_EARLY', dispatched_at: '2026-12-09T07:00Z' });
+assert.equal((await (await manual()).json()).shieldActive, true);
+assert.equal(manualClaimCalls, claimsBeforeTimezoneChange);
+tables.notification_logs.pop();
+tables.members[sleeperIndex] = sleeper;
+
 // Friday's weekly schedule ends after midnight in Kolkata. The sender is in Los Angeles.
 const priorSleeper = { ...sleeper };
 const priorSubscriptions = tables.push_subscriptions;
