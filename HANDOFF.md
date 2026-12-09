@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated** 2026-12-09T22:27:28+05:30
-> **Active working branch** `codex/privilege-4-hardening-and-release` at implementation commit `e2ee24c`, based on `origin/dev` at `baad8d7`.
-> **Verification** Node.js 22.23.5 passed `npx tsc --noEmit`, `npm run build`, and all 60 `npm run test:unit` suites. The disposable Supabase dispatcher integration is covered by the hosted PR check. Production and installed-device checks remain pending.
+> **Last Updated** 2026-12-10T01:17:10+05:30
+> **Active working branch** `codex/privilege-4-hardening-and-release` at implementation commit `ac64855`, based on `origin/dev` at `baad8d7`.
+> **Verification** Node.js 22.23.5 passed `npx tsc --noEmit`, `npm run build`, and all 61 `npm run test:unit` suites. Edge fixtures at 390 px and 1440 px verified sleep and pass confirmations. Hosted [build and unit checks](https://github.com/KrishJdev/Z-Catchers/actions/runs/48358933688/job/148499779881) and [disposable Supabase dispatcher and push checks](https://github.com/KrishJdev/Z-Catchers/actions/runs/48358933877/job/148499780846) passed on `ac64855`. Production and installed-device signoff remain pending.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -18,17 +18,20 @@
 
 ## December 9 — Privilege hardening Phase 4
 
-- [PR #147](https://github.com/KrishJdev/Z-Catchers/pull/147) merged Phase 3 into `dev` at `baad8d7`. Phase 4 branched from that merge.
-- The additive migration withdraws default and current browser privileges from application tables, views, sequences, and routine overloads in `public`. It preserves explicit service-role grants, extension objects, and RLS. It also records the verified actor and action-specific evidence for roster writes and account status changes in the transaction that makes the change.
-- **Created** `supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql` and `scripts/test-privilege-database-grants.mjs`.
-- **Updated** `supabase/schema.sql`, `scripts/run-tests.mjs`, `scripts/test-login-and-auth.mjs`, `scripts/test-dispatcher-ci.mjs`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, `PRIVILEGE_HARDENING_PLAN.md`, `PROJECT_SPEC.md`, `PUNISHMENTS_RELEASE_CHECKLIST.md`, and `HANDOFF.md`.
+- [PR #147](https://github.com/KrishJdev/Z-Catchers/pull/147) merged Phase 3 into `dev` at `baad8d7`. Phase 4 builds from that merge in [PR #148](https://github.com/KrishJdev/Z-Catchers/pull/148).
+- The database grants migration restricts current and default browser privileges on application relations and RPC overloads. Explicit server grants, extension objects, and RLS remain in force. Roster and account activation audits capture the verified actor and affected state in the transaction.
+- Staff sleep, pass and destructive corrections capture the supplied reason in the restricted audit. The Mod Panel collects reasons before submitting. Dated strike corrections can notify the affected member’s personal devices after the response. The notice contains generic copy, respects Sleep Shield, and uses the correction ID to deduplicate retries.
+- The December 9 read-only production inventory found **zero** active legacy push bindings. The cutover migration repeats that inventory under a write lock and rejects a nonzero result. Device repair and exact retries use device credentials. The worker directs devices that need repair to sign in.
+- **Created** `supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql`, `supabase/migrations/20261213_privilege_staff_correction_audit.sql`, `supabase/migrations/20261214_privilege_push_rotation_cutover.sql`, `src/lib/staffCorrectionNotice.ts`, `scripts/test-privilege-database-grants.mjs`, and `scripts/test-staff-correction-notice.mjs`.
+- **Updated application** `public/sw.js`, `src/app/api/members/cancel-pending/route.ts`, `src/app/api/members/in-bed/route.ts`, `src/app/api/members/wake-up/route.ts`, `src/app/api/mod/route.ts`, `src/app/api/push/subscribe/route.ts`, `src/components/ModDrawer.tsx`, `src/lib/moderation.ts`, and `src/lib/strikes.ts`.
+- **Updated checks** `scripts/run-tests.mjs`, `scripts/test-dispatcher-ci.mjs`, `scripts/test-login-and-auth.mjs`, `scripts/test-moderation-live-roles.mjs`, `scripts/test-push-subscription-rotation.mjs`, `scripts/test-push-worker-repair.mjs`, and `scripts/test-ui-normalization-and-button-wrapping.mjs`.
+- **Updated release references** `supabase/schema.sql`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, `PRIVILEGE_HARDENING_PLAN.md`, `PROJECT_SPEC.md`, `PUNISHMENTS_RELEASE_CHECKLIST.md`, and `HANDOFF.md`.
 
 | Milestone | Status | Next action |
 | --- | --- | --- |
-| Phase 4 database grants and staff roster audit | DONE | Review the first Phase 4 draft into `dev` and confirm the hosted disposable Supabase run. |
-| Sensitive correction audit and private notification delivery | TODO | Extend evidence for sleep and bulk corrections in the staff RPCs and their Mod Panel controls. Send eligible private notifications after the database commit using the existing delivery rules. |
-| Legacy push rotation retirement | TODO | Run the read-only inventory in the Phase 4 release checklist. Repair active legacy bindings and repeat the count before retiring the fallback in `bind_push_subscription`. Verify signed-in repair, device-scoped exact retries, and installed PWA recovery. |
-| Production signoff | TODO | Follow the Phase 4 release checklist for the ordered migration chain, already-existing Owner task, OAuth, scheduler, ledger and installed PWA. |
+| Phase 4 grants, roster audit, and sensitive corrections | DONE | Review PR #148 into `dev`. |
+| Private correction notice and legacy push retirement implementation | DONE | Review PR #148 and its isolated dispatcher and worker checks. |
+| Production rollout and signoff | TODO | Follow the Phase 4 checklist for the ordered migrations, live grants, Owner task, Discord sign-in, scheduler and ledger, isolated push delivery, and installed PWA verification. |
 
 ## December 9 — Privilege hardening Phase 3
 
@@ -3589,7 +3592,7 @@ d:\Projects\Z Catchers\
 
 ## 7. Immediate Next Steps (For the Next Agent / Session)
 
-**Privilege hardening.** Continue Phase 4 on `codex/privilege-4-hardening-and-release` with sensitive correction evidence and private notifications. Use the [Phase 4 checklist](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-4) to recheck active legacy push bindings before retiring credentialless rotation and to record production signoff.
+**Privilege hardening.** Review [PR #148](https://github.com/KrishJdev/Z-Catchers/pull/148) into `dev`. For the separately authorized dev-to-main release, use the [Phase 4 checklist](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-4) to repeat the live legacy binding inventory, apply migrations in order, and record the Owner task, Discord, push, scheduler, ledger, and installed PWA evidence.
 
 After Phase 2 merges into `dev`, start the [Phase 3 moderator drawer](UI_UX_IMPLEMENTATION_PLAN.md#phase-3---moderator-drawer) on `codex/ui-3-moderator-drawer`. Update `ModDrawer.tsx`, `ModeratorStrikeReview.tsx`, and `RosterRoleAction.tsx` for a searchable roster, member details, and clearer approvals. Check the existing Owner and Moderator target permissions, dated strike corrections, and accessibility when returning to the list.
 
