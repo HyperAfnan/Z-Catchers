@@ -24,9 +24,15 @@ function endpointIsValid(endpoint: unknown): endpoint is string {
 }
 
 export async function POST(request: Request) {
-  const session = getRequestSession(request);
   const payload = await request.json().catch(() => null);
-  const background = payload?.background === true || (!session && payload?.old_endpoint != null);
+  const deviceRequest = payload?.background === true;
+  let session;
+  try {
+    session = deviceRequest ? null : await getRequestSession(request);
+  } catch {
+    return NextResponse.json({ code: 'storage_error', error: 'Unable to verify your session. Please try again.' }, { status: 503 });
+  }
+  const background = deviceRequest || (!session && payload?.old_endpoint != null);
   const fail = (code: string, status: number, error: string, confirmedEndpoint?: string) => {
     if (background) console.warn('[push-rotation]', code);
     return NextResponse.json({ code, error, confirmedEndpoint }, { status });

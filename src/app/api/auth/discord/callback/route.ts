@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, Member, updateMemberSafe } from '@/lib/db';
 import {
-  createSessionToken,
-  setSessionCookie,
+  startDiscordSession,
   createClaimToken,
-  hasDatabaseModeratorRole,
   getAppBaseUrl,
 } from '@/lib/auth';
 import { DateTime } from 'luxon';
@@ -41,7 +39,7 @@ function computeDiscordAvatarUrl(
  * 2. Exchanges authorization code for access token.
  * 3. Fetches user profile from Discord API v10 (@me).
  * 4. Resolves moderator privileges and matches/links Supabase member profile.
- * 5. Issues 90-day persistent session cookie or redirects to onboarding claim step.
+ * 5. Issues a revocable session cookie or redirects to onboarding claim step.
  *
  * @param request - Incoming HTTP request with query parameters code & state
  * @returns NextResponse redirecting to dashboard or claim page
@@ -167,7 +165,6 @@ export async function GET(request: Request) {
     if (existingMemberData) {
       // Returning Discord Member: update Discord handle and avatar
       const member = existingMemberData as Member;
-      const isModerator = hasDatabaseModeratorRole(member.role);
 
       await updateMemberSafe(member.id, {
         discord_username: member.discord_username || discordUsername,
@@ -176,18 +173,8 @@ export async function GET(request: Request) {
         updated_at: DateTime.utc().toISO() as string,
       });
 
-      // Issue 90-day persistent session token
-      const sessionToken = createSessionToken(
-        {
-          memberId: member.id,
-          discordId,
-          isModerator,
-        },
-        90
-      );
-
-      const response = NextResponse.redirect(`${baseUrl}/`, { status: 302 });
-      setSessionCookie(response, sessionToken);
+      const response = NextResponse.redirect(baseUrl + '/', { status: 302 });
+      await startDiscordSession(response, member);
 
       // Clear CSRF state cookie
       response.cookies.set({

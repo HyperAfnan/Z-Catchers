@@ -464,11 +464,19 @@ All user-submitted journal links must be validated against this strict regex bef
 
 ## 6. "I Woke Up" & Sleep History API Endpoints
 
+### Discord sessions and account activation
+
+Discord sign-in issues an opaque Secure, HttpOnly, SameSite=Lax cookie over HTTPS. The database stores its SHA-256 digest in the restricted `member_sessions` table. Each authenticated request matches the active profile, verified Discord link, and current account access version. The absolute window defaults to seven days for staff and 30 days for Members. The idle window defaults to 12 hours. Foreground session checks and signed-in writes extend it within the absolute window. Passive roster polling leaves expiry alone.
+
+`POST /api/auth/logout` revokes the current session. Role, active-status, and Discord link changes revoke all sessions for the affected profile. New sign-in is required after those changes and after the cutoff from legacy browser tokens. OAuth onboarding proof uses `SESSION_SECRET` or a claim key derived from the Discord client secret. Push devices retain their own rotation credential.
+
+Use `POST /api/mod` with `set_member_active`, `member_id`, `is_active`, `expected_active`, and `expected_access_version` from the staff roster. Moderators can change Member status. The Owner can also change Moderator status. The transaction rechecks both roles, the confirmed version and state, recent sign-in, and admission blocks. It records `deactivate_member` or `reactivate_member` and revokes the target's sessions in the same transaction. HTTP 409 asks staff to review fresh roster data. HTTP 428 asks them to sign in with Discord again. The recent sign-in window defaults to 15 minutes for activation, role changes, deletion, legacy bulk actions, and webhook commands.
+
 ### Staff authorization and schedule writes
 
 The database supports `member`, `moderator`, and `owner`. It enforces at most one Owner, whose row must be active and Discord-linked. Staff endpoints match the Discord session’s member ID and Discord ID to the active row and authorize using its current role. Guard the target’s role in the staff write so a concurrent promotion cannot grant access to a protected target.
 
-The same-origin `POST /api/mod` action `set_moderator` takes `member_id`, `expected_role`, and `new_role`. The service-role function checks the signed actor’s live Owner role and Discord link, locks the target, and returns HTTP 409 if the expected role is stale. Promotions require an active, linked member. A successful change records the actor, target, old and new roles, and timestamp in `moderator_role_changes`. Follow the [operator checklist](MODERATION_ROLLOUT_CHECKLIST.md#phase-1-owner-bootstrap) for the initial Owner assignment.
+The same-origin `POST /api/mod` action `set_moderator` takes `member_id`, `expected_role`, and `new_role`. The service-role function checks the actor’s live Owner role, verified Discord link, and recent session, locks the target, and returns HTTP 409 if the expected role is stale. Promotions require an active, linked member. A successful change records the actor, target, old and new roles, and timestamp in `moderator_role_changes`. Follow the [operator checklist](MODERATION_ROLLOUT_CHECKLIST.md#phase-1-owner-bootstrap) for the initial Owner assignment.
 
 `POST /api/members/update-schedule` is the profile owner’s self-service route. Schedule changes in every role write to the 48-hour queue. Use `POST /api/mod` with `edit_schedule` for immediate schedule changes and `approve_cooldown` for early approval. Moderators can target members and the Owner can target members or moderators. Send the roster row’s `updated_at` as `expected_updated_at` for immediate edits. Send the reviewed queue fields as `expected_pending` for approval. The staff transaction returns HTTP 409 when the profile version or the reviewed queue differs from the stored values. Staff write transactions recheck the actor and target while holding their database locks. Audit new staff actions with the signed-in member ID and retain historical `master_mod` records.
 

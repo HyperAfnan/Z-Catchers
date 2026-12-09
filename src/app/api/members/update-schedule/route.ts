@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isSupabaseConfigured, isTestMemberFixture, supabaseAdmin, Member, updateMemberSafe } from '@/lib/db';
-import { ownsDiscordProfile, sanitizeMember, getRequestSessionMemberId } from '@/lib/auth';
+import { ownsDiscordProfile, sanitizeMember, getRequestSession } from '@/lib/auth';
 import { isValidTimezone, formatGmtOffset, DAY_KEYS, type DayKey, type WeeklySchedule, type DailySchedule } from '@/lib/timezone';
 import { checkCooldownPromotion, getScheduleCooldownEffectiveAt } from '@/lib/sleepEngine';
 import { pendingScheduleSnapshot } from '@/lib/pendingSchedule';
@@ -52,11 +52,11 @@ export async function POST(request: Request) {
 
     const nowUtc = DateTime.utc();
     const { activeMember: currentMember, promoted: scheduleDue } = checkCooldownPromotion(memberData as Member, nowUtc);
-    const sessionMemberId = getRequestSessionMemberId(request);
-    if (!ownsDiscordProfile(request, currentMember)) {
+    const session = await getRequestSession(request);
+    if (!ownsDiscordProfile(session, currentMember)) {
       return NextResponse.json(
         { error: 'Sign in with the Discord account linked to this profile.' },
-        { status: sessionMemberId ? 403 : 401 }
+        { status: session?.memberId ? 403 : 401 }
       );
     }
     // 3. Validate Journal URL

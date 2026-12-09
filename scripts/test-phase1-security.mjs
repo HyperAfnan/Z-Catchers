@@ -2,7 +2,6 @@ import { createClient } from '@supabase/supabase-js';
 import {
   hashPin,
   verifyPin,
-  createSessionToken,
   sanitizeMember,
 } from '../src/lib/auth.ts';
 

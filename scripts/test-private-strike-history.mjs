@@ -261,14 +261,14 @@ try {
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'fake-service-key';
   process.env.SESSION_SECRET = 'test-secret-strike-history';
 
-  const { createSessionToken } = await import('../src/lib/auth.ts');
+  const { createFixtureSession } = await import('./fixtures/member-session.mjs');
   const { GET: getStrikes } = await import('../src/app/api/members/strikes/route.ts');
   const { GET: getSleep } = await import('../src/app/api/members/sleep-history/route.ts');
   const { GET: getRoster } = await import('../src/app/api/members/route.ts');
   const { getSleepCycleDate } = await import('../src/lib/sleepEngine.ts');
   const request = (who, extra = '', discordId = who?.discord_id) => new Request(
     'http://localhost/api/members/strikes?month=2026-11' + extra,
-    who ? { headers: { Cookie: 'zcatchers_session=' + createSessionToken({ memberId: who.id, discordId }) } } : {});
+    who ? { headers: { Cookie: 'zcatchers_session=' + createFixtureSession({ memberId: who.id, discordId }) } } : {});
   async function expectHistory(req, status) {
     const response = await getStrikes(req);
     assert.equal(response.status, status);

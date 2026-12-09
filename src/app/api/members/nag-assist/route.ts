@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     }
 
     // 2. Identify the helper (authenticated session or hashed visitor token)
-    const sessionMemberId = getRequestSessionMemberId(request);
+    const sessionMemberId = await getRequestSessionMemberId(request);
     let helperKey = sessionMemberId ? `user_${sessionMemberId}` : null;
 
     if (!helperKey) {

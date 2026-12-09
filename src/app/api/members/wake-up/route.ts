@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const { memberId: requestedMemberId, mode = 'button', wokeUpTime, cycleDate, expectedInBedAt } = body;
 
     // Authentication:
-    const sessionMemberId = getRequestSessionMemberId(request);
+    const sessionMemberId = await getRequestSessionMemberId(request);
     const targetMemberId = requestedMemberId || sessionMemberId;
 
     if (!targetMemberId) {

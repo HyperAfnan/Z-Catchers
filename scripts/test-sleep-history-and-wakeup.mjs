@@ -1,3 +1,4 @@
+import { createFixtureSession } from './fixtures/member-session.mjs';
 import fs from 'fs';
 import path from 'path';
 import assert from 'assert';
@@ -14,7 +15,6 @@ const {
 } = await import('../src/lib/db.ts');
 
 const {
-  createSessionToken,
   hashPin,
 } = await import('../src/lib/auth.ts');
 
@@ -118,7 +118,7 @@ async function run() {
   testAssert(unauthRes.status === 401, 'Unauthorized request rejected with HTTP 401');
 
   // 2B. Authenticated session for target member
-  const validSessionToken = createSessionToken({
+  const validSessionToken = createFixtureSession({
     memberId: testMemberId,
     discordId: mockTestMember.discord_id,
     isModerator: false,
@@ -128,7 +128,7 @@ async function run() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${validSessionToken}`,
+      Cookie: `zcatchers_session=${validSessionToken}`,
     },
     body: JSON.stringify({ memberId: testMemberId, mode: 'button' }),
   });
@@ -152,7 +152,7 @@ async function run() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${validSessionToken}`,
+      Cookie: `zcatchers_session=${validSessionToken}`,
     },
     body: JSON.stringify({
       memberId: testMemberId,
@@ -181,7 +181,7 @@ async function run() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${validSessionToken}`,
+      Cookie: `zcatchers_session=${validSessionToken}`,
     },
     body: JSON.stringify({
       memberId: testMemberId,
@@ -206,7 +206,7 @@ async function run() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${validSessionToken}`,
+      Cookie: `zcatchers_session=${validSessionToken}`,
     },
     body: JSON.stringify({
       memberId: testMemberId,
@@ -247,7 +247,7 @@ async function run() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${validSessionToken}`,
+      Cookie: `zcatchers_session=${validSessionToken}`,
     },
     body: JSON.stringify({
       memberId: testMemberId,

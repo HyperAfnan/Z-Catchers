@@ -1,6 +1,6 @@
 # Privilege and accountability hardening plan
 
-**Status** Phase 0 is merged and Phase 1 is implemented on its feature branch. The December 8, 2026 audit used production main at **9795e26** ([PR #143][release]) and dev at **4aab5cd**. Confirm the deployed commit and migration state when preparing the next production release. Use the latest `origin/dev` as the implementation baseline.
+**Status** Phases 0 and 1 are merged into dev. Phase 2 is implemented on its feature branch. The December 8 audit used production main at **9795e26** ([PR #143][release]). Verify the app release and database migration state before production changes.
 
 [Production privilege audit](HANDOFF.md#december-8--production-privilege-audit) · [Feature branch workflow](PUNISHMENTS_IMPLEMENTATION_PLAN.md#feature-branch-workflow) · [Production release checklist](PUNISHMENTS_RELEASE_CHECKLIST.md)
 
@@ -60,6 +60,8 @@ Account activation and admission blocks are separate. A Moderator can reverse an
 - Revoke the current session on logout. Invalidate prior sessions when an account is deactivated, reactivated, relinked, or changes staff role. Promotion and reactivation require a new sign-in. Start with configurable defaults of 12 hours idle, seven days absolute for staff, and a sign-in within 15 minutes for sensitive actions including activation, role changes, deletion, bulk corrections, and webhooks. Preserve OAuth state checks, same-origin protection and Owner operator recovery.
 - Give Moderators a dedicated activation/deactivation command for current Member targets. Resolve and lock the target before checking its current role and expected active state. Check the actor's live role in that transaction. Invalidate sessions and write the audit with the status change. Apply the same member-only permission to API, RPC, and Mod Panel. Keep the role assignment, deletion, block administration, and bulk account routes Owner-only. Server-side admission blocks take priority over activation.
 - **Exit and recovery.** Prove a Moderator can deactivate an active Member and reactivate an inactive eligible Member while every Moderator and Owner target is denied. Cover a target promoted during the request, a stale confirmation, revoke races, retry with no duplicate audit, inactive callers, and an Owner-blocked Member. Verify the displaced session cannot restore access after reactivation. Test expired or copied tokens, relinks, long-open staff tabs, and an installed PWA through sign-in and push repair. Recover sessions through fresh sign-in and keep revoked credentials invalid.
+
+**Phase 2 cutover.** Apply the Phase 1 migrations, then apply [the Phase 2 migration](supabase/migrations/20261210_privilege_sessions_and_activation.sql) before deploying the new app. After deployment, every browser signs in again with Discord. The app clears its old browser token and accepts only the new session cookie. Sign-in and push repair use the existing Discord and push settings. Recover with a session-aware release or a forward fix so legacy credentials cannot regain access.
 
 ### Phase 3 — Privacy and community admission
 

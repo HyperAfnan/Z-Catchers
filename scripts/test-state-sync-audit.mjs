@@ -55,7 +55,7 @@ const {
 } = await import('../src/lib/db.ts');
 const { POST: handleInBedRoute } = await import('../src/app/api/members/in-bed/route.ts');
 const { POST: handleCancelPendingRoute } = await import('../src/app/api/members/cancel-pending/route.ts');
-const { createSessionToken } = await import('../src/lib/auth.ts');
+const { createFixtureSession } = await import('./fixtures/member-session.mjs');
 
 console.log('🧪 Starting State Synchronization Audit & Parity Verification Suite...\n');
 
@@ -174,7 +174,7 @@ async function testInBedRouteCancel() {
   clearKnownMemberColumns();
   const memberId = 'member-in-bed-cancel-test';
   const discordId = `discord-${memberId}`;
-  const token = createSessionToken({ memberId, discordId });
+  const token = createFixtureSession({ memberId, discordId });
   let mockMember = {
     id: memberId,
     discord_id: discordId,
@@ -256,7 +256,7 @@ async function testInBedRouteCancel() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        Cookie: `zcatchers_session=${token}`,
       },
       body: JSON.stringify({ memberId, action: 'cancel' }),
     });
@@ -304,13 +304,13 @@ async function testInBedRouteCancel() {
     try {
       const blocked = await handleInBedRoute(new Request('http://localhost:3000/api/members/in-bed', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Cookie: `zcatchers_session=${token}` },
         body: JSON.stringify({ memberId, action: 'check_in' }),
       }));
       assert.equal(blocked.status, 404);
       const { GET: getSession } = await import('../src/app/api/auth/me/route.ts');
       const unknownSession = await getSession(new Request('http://localhost:3000/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Cookie: `zcatchers_session=${token}` },
       }));
       assert.equal(unknownSession.status, 503);
       assert.equal((await unknownSession.json()).authenticated, undefined);
@@ -334,7 +334,7 @@ async function testCancelPendingRoute() {
   clearKnownMemberColumns();
   const memberId = 'member-cancel-pending-sync-test';
   const discordId = `discord-${memberId}`;
-  const token = createSessionToken({ memberId, discordId });
+  const token = createFixtureSession({ memberId, discordId });
   let mockMember = {
     id: memberId,
     discord_id: discordId,
@@ -411,7 +411,7 @@ async function testCancelPendingRoute() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        Cookie: `zcatchers_session=${token}`,
       },
       body: JSON.stringify({ member_id: memberId, action: 'in_bed', expected_pending: pendingScheduleSnapshot(mockMember) }),
     });
@@ -460,7 +460,7 @@ async function testCancelPendingScheduleOnlyPreservesCompletedSleep() {
   clearKnownMemberColumns();
   const memberId = 'member-preserve-sleep-test';
   const discordId = `discord-${memberId}`;
-  const token = createSessionToken({ memberId, discordId });
+  const token = createFixtureSession({ memberId, discordId });
   let mockMember = {
     id: memberId,
     discord_id: discordId,
@@ -563,7 +563,7 @@ async function testCancelPendingScheduleOnlyPreservesCompletedSleep() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        Cookie: `zcatchers_session=${token}`,
       },
       body: JSON.stringify({ member_id: memberId, expected_pending: pendingScheduleSnapshot(mockMember) }),
     });
@@ -605,7 +605,7 @@ async function testCleanupFailureReturns500() {
   clearKnownMemberColumns();
   const memberId = 'member-cleanup-fail-test';
   const discordId = `discord-${memberId}`;
-  const token = createSessionToken({ memberId, discordId });
+  const token = createFixtureSession({ memberId, discordId });
   let mockMember = {
     id: memberId,
     discord_id: discordId,
@@ -645,7 +645,7 @@ async function testCleanupFailureReturns500() {
     // 1. in-bed cancel with notification delete failure returns 500
     const inBedReq = new Request('http://localhost:3000/api/members/in-bed', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Cookie: `zcatchers_session=${token}` },
       body: JSON.stringify({ memberId, action: 'cancel' }),
     });
     const inBedRes = await handleInBedRoute(inBedReq);
@@ -657,7 +657,7 @@ async function testCleanupFailureReturns500() {
     mockMember.last_notified_stage = 'IN_BED_EARLY';
     const cancelPendingReq = new Request('http://localhost:3000/api/members/cancel-pending', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Cookie: `zcatchers_session=${token}` },
       body: JSON.stringify({ member_id: memberId, action: 'in_bed' }),
     });
     const cancelPendingRes = await handleCancelPendingRoute(cancelPendingReq);

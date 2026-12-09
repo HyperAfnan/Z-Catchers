@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, insertMemberSafe } from '@/lib/db';
 import {
   verifyClaimToken,
-  createSessionToken,
-  setSessionCookie,
+  isSameOriginMutation,
+  SessionUnavailableError,
+  startDiscordSession,
   sanitizeMember,
-  hasDatabaseModeratorRole,
 } from '@/lib/auth';
 import { isValidTimezone, DAY_KEYS, type WeeklySchedule } from '@/lib/timezone';
 import { DateTime } from 'luxon';
@@ -56,10 +56,13 @@ export async function GET(request: Request) {
  * Creates a Discord-linked member with an initial bedtime, timezone, and journal URL.
  *
  * @param request - Incoming HTTP request containing claim_token, option, and schedule parameters
- * @returns JSON response with 90-day session cookie and sanitized member profile
+ * @returns JSON response with revocable session cookie and sanitized member profile
  */
 export async function POST(request: Request) {
   try {
+    if (!isSameOriginMutation(request)) {
+      return NextResponse.json({ error: 'Use a same-origin request.' }, { status: 403 });
+    }
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'Invalid onboarding request.' }, { status: 400 });
@@ -119,28 +122,8 @@ export async function POST(request: Request) {
     }
 
     if (existingLinked) {
-      // If already linked, directly issue rolling session cookie
-
-      const isDbMod = hasDatabaseModeratorRole(existingLinked.role);
-      const sessionToken = createSessionToken(
-        {
-          memberId: existingLinked.id,
-          discordId: payload.discordId,
-          isModerator: isDbMod,
-        },
-        90
-      );
-      const res = NextResponse.json({
-        success: true,
-        member: sanitizeMember(existingLinked),
-        token: sessionToken,
-        message: 'Account is already linked. Logged in successfully.',
-      });
-      setSessionCookie(res, sessionToken);
-      res.cookies.set({ name: 'zcatchers_claim_token', value: '', maxAge: 0, path: '/' });
-      return res;
+      return NextResponse.json({ error: 'Your account is already linked. Sign in with Discord to continue.' }, { status: 409 });
     }
-
 
     const cleanUsername = (discord_username || payload.discordUsername || '').trim();
     if (!cleanUsername || cleanUsername.length < 2) {
@@ -267,7 +250,7 @@ export async function POST(request: Request) {
 
     const { data: createdMember, error: insertErr } = await insertMemberSafe(insertPayload);
     if (insertErr?.code === '23505') {
-      return NextResponse.json({ error: 'Your profile was already created. Submit again to sign in.' }, { status: 409 });
+      return NextResponse.json({ error: 'Your profile was already created. Sign in with Discord to continue.' }, { status: 409 });
     }
     if (insertErr || createdMember?.discord_id !== payload.discordId) {
       return NextResponse.json(
@@ -276,29 +259,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const sessionToken = createSessionToken(
-      {
-        memberId: createdMember.id,
-        discordId: payload.discordId,
-        isModerator: false,
-      },
-      90
-    );
-
     const response = NextResponse.json(
       {
         success: true,
         member: sanitizeMember(createdMember),
-        token: sessionToken,
         message: `Welcome to Z Catchers, ${createdMember.discord_username}! Your Discord account is linked.`,
       },
       { status: 201 }
     );
 
-    setSessionCookie(response, sessionToken);
+    await startDiscordSession(response, createdMember);
     response.cookies.set({ name: 'zcatchers_claim_token', value: '', maxAge: 0, path: '/' });
     return response;
   } catch (err: unknown) {
+    if (err instanceof SessionUnavailableError) {
+      return NextResponse.json({ error: 'Your profile was created. Sign in with Discord to continue.' }, { status: 503 });
+    }
     const message = err instanceof Error ? err.message : 'Unknown server error';
     return NextResponse.json({ error: message }, { status: 500 });
   }

@@ -158,6 +158,7 @@ export function ModDrawer({
   // UI status feedback
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reauthRequired, setReauthRequired] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const isModUser = Boolean(currentUser?.is_moderator);
@@ -168,6 +169,11 @@ export function ModDrawer({
   const canManage = useCallback((member: Member) => isModUser && (member.id === actorId
     ? isOwner && member.is_active
     : member.role === 'member' || (isOwner && member.role === 'moderator')), [isModUser, actorId, isOwner]);
+  async function readActionResponse(response: Response) {
+    if (response.status === 428) setReauthRequired(true);
+    return response.json();
+  }
+
   const selectedMember = modMembers.find(member => member.id === selectedMemberId);
   const strikeReviewMember = isModUser && selectedMember?.id === strikeReviewMemberId && selectedMember.can_review_strikes
     ? selectedMember : undefined;
@@ -303,6 +309,7 @@ export function ModDrawer({
     if (confirmation && (!selectedMember || !canManage(selectedMember) || rosterRefreshFailed ||
       selectedMember.role !== confirmation.member.role || selectedMember.is_active !== confirmation.member.is_active ||
       selectedMember.is_in_bed !== confirmation.member.is_in_bed ||
+      (confirmation.action === 'active' && selectedMember.access_version !== confirmation.member.access_version) ||
       (confirmation.action === 'wake' && (selectedMember.updated_at !== confirmation.member.updated_at ||
         selectedMember.in_bed_at !== confirmation.member.in_bed_at)) ||
       selectedMember.last_notified_cycle_date !== confirmation.member.last_notified_cycle_date ||
@@ -322,7 +329,7 @@ export function ModDrawer({
         body: JSON.stringify({ action: 'set_moderator', ...change }),
       });
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (!res.ok) {
         if ([401, 403, 404, 409].includes(res.status)) await fetchModRoster(true);
         setErrorMessage(data.error || 'Could not change moderator access.');
@@ -368,7 +375,7 @@ export function ModDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -416,7 +423,7 @@ export function ModDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -478,7 +485,7 @@ export function ModDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -515,7 +522,7 @@ export function ModDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -663,7 +670,7 @@ export function ModDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404].includes(res.status)) await fetchModRoster(true);
       if (res.status === 409) {
@@ -704,7 +711,7 @@ export function ModDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -737,7 +744,7 @@ export function ModDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -767,14 +774,15 @@ export function ModDrawer({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'toggle_active',
-
+          action: 'set_member_active',
           member_id: member.id,
           is_active: nextStatus,
+          expected_active: member.is_active,
+          expected_access_version: member.access_version,
         }),
       });
 
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -817,7 +825,7 @@ export function ModDrawer({
 
         }),
       });
-      const data = await res.json();
+      const data = await readActionResponse(res);
       if (res.status === 401 || res.status === 403) onAccessChanged?.();
       if ([403, 404, 409].includes(res.status)) await fetchModRoster(true);
       if (!res.ok) {
@@ -913,6 +921,7 @@ export function ModDrawer({
 
   function renderMemberTools(member: ModerationRosterMember) {
     const allowed = !rosterRefreshFailed && canManage(member);
+    const canChangeActive = allowed && member.id !== actorId && Boolean(member.access_version);
     const canManageAccount = isOwner && allowed && member.id !== actorId;
     const busy = Boolean(actionLoadingId) || savingRoleChange;
     const presentTime = (bedtime: string, wake: string) => (
@@ -920,7 +929,8 @@ export function ModDrawer({
     );
     const confirmAction = (action: MemberAction, label: string, prompt: string, run: (reviewed: Member) => Promise<void>) => {
       const confirming = confirmation?.action === action && confirmation.member.id === member.id &&
-        confirmation.member.role === member.role && confirmation.member.is_active === member.is_active;
+        confirmation.member.role === member.role && confirmation.member.is_active === member.is_active &&
+        (action !== 'active' || confirmation.member.access_version === member.access_version);
       const id = `mod-member-confirm-${action}`;
       return (
         <div className="space-y-2">
@@ -1048,8 +1058,7 @@ export function ModDrawer({
             {member.discord_id ? 'Discord linked' : 'Discord not linked'}
           </p>
           {canManageAccount && (
-            <>
-              <RosterRoleAction member={member} isOwner busy={busy}
+            <RosterRoleAction member={member} isOwner busy={busy}
                 confirming={roleChangeTarget?.id === member.id && roleChangeTarget.role === member.role &&
                   roleChangeTarget.is_active === member.is_active && roleChangeTarget.discord_id === member.discord_id}
                 onToggle={() => {
@@ -1057,10 +1066,9 @@ export function ModDrawer({
                   setRoleChangeTarget(target => target?.id === member.id ? null : member);
                 }}
                 onConfirm={change => { focusControl('mod-member-heading'); void handleModeratorRoleChange(change, member); }} />
-              {confirmAction('active', member.is_active ? 'Deactivate member' : 'Reactivate member',
-                member.is_active ? 'Deactivate' : 'Reactivate', () => handleToggleActive(member))}
-            </>
           )}
+          {canChangeActive && confirmAction('active', member.is_active ? 'Deactivate member' : 'Reactivate member',
+            member.is_active ? 'Deactivate' : 'Reactivate', handleToggleActive)}
         </section>
       </>
     );
@@ -1456,7 +1464,7 @@ export function ModDrawer({
           </nav>
         </header>
 
-        {(rosterStatus === 'error' || rosterRefreshFailed || errorMessage || successMessage) && (
+        {(rosterStatus === 'error' || rosterRefreshFailed || errorMessage || successMessage || reauthRequired) && (
           <div className="shrink-0 space-y-1 border-b border-night-border px-3 py-1.5 sm:px-5">
             {(rosterStatus === 'error' || rosterRefreshFailed) && (
               <div className="flex flex-wrap items-center gap-x-2 text-sm text-status-coral">
@@ -1464,6 +1472,9 @@ export function ModDrawer({
                 <button type="button" onClick={() => void refreshRoster()} disabled={loadingMembers}
                   className={secondaryButton}>Retry roster refresh</button>
               </div>
+            )}
+            {reauthRequired && (
+              <a href="/api/auth/discord?prompt=consent" className={secondaryButton}>Sign in again with Discord</a>
             )}
             {errorMessage && <p role="alert" className="break-words text-sm text-status-coral">{errorMessage}</p>}
             {successMessage && <p role="status" className="break-words text-sm text-status-sage">{successMessage}</p>}

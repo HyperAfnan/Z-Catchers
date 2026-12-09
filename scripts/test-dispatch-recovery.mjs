@@ -13,7 +13,7 @@ const { GET } = await import('../src/app/api/cron/dispatch-notifications/route.t
 const { GET: getRoster } = await import('../src/app/api/members/route.ts');
 const { GET: getModRoster } = await import('../src/app/api/mod/route.ts');
 const { POST: nag } = await import('../src/app/api/members/nag-notif/route.ts');
-const { createSessionToken } = await import('../src/lib/auth.ts');
+const { createFixtureSession } = await import('./fixtures/member-session.mjs');
 const sleeper = {
   id: 'sleeper', discord_username: 'Night Fox', bedtime_local: '23:00', wake_time_local: '07:00',
   timezone: 'UTC', created_at: '2026-11-19T12:00Z', is_active: true,
@@ -240,7 +240,7 @@ assert.equal(response.status, 500);
 assert.match((await response.json()).error, /lock table unavailable/);
 
 Settings.now = () => Date.parse('2026-11-20T23:15:00Z');
-const sender = createSessionToken('peer');
+const sender = createFixtureSession('peer');
 const manual = (type = 'bedtime', token = sender) => nag(new Request('http://localhost/api/members/nag-notif', {
   method: 'POST', headers: token ? { Cookie: `zcatchers_session=${token}` } : {},
   body: JSON.stringify({ target_member_id: sleeper.id, type }),
@@ -260,7 +260,7 @@ claimNag = async ({ p_member_id, p_type, p_cycle, p_now }) => {
   return { data: 0, error: null };
 };
 assert.equal((await manual('bedtime', null)).status, 401);
-assert.equal((await manual('bedtime', createSessionToken(sleeper.id))).status, 400);
+assert.equal((await manual('bedtime', createFixtureSession(sleeper.id))).status, 400);
 assert.equal(manualClaimCalls, 0);
 const delivered = await (await manual()).json();
 assert.equal(delivered.deliveredCount, 2, JSON.stringify(delivered));
@@ -394,7 +394,7 @@ setNagTime(0);
 const afterBedtimeRetry = await manual();
 assert.equal(afterBedtimeRetry.status, 429);
 assert.equal((await afterBedtimeRetry.json()).cooldownSeconds, 285);
-assert.equal((await manual('bedtime', createSessionToken('another-peer'))).status, 200);
+assert.equal((await manual('bedtime', createFixtureSession('another-peer'))).status, 200);
 assert.match(timedPushes.at(-1).body, /^Another friend is reminding you to sleep!/);
 setNagTime(284);
 const retryAt459 = await manual();
@@ -743,7 +743,7 @@ assert.equal(rosterMembers[1].strike_counts_unavailable, false);
 assert.equal(rosterMembers[1].bedtime_local, '23:55');
 assert.equal(staffProfile.pending_effective_at, '2026-12-01T23:00Z');
 const modRoster = await getModRoster(new Request('http://localhost/api/mod', {
-  headers: { Cookie: 'zcatchers_session=' + createSessionToken({ memberId: staffProfile.id, discordId: staffProfile.discord_id }) },
+  headers: { Cookie: 'zcatchers_session=' + createFixtureSession({ memberId: staffProfile.id, discordId: staffProfile.discord_id, role: staffProfile.role }) },
 }));
 assert.equal(modRoster.status, 200);
 const modMembers = (await modRoster.json()).members;

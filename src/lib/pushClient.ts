@@ -330,23 +330,11 @@ export function setStoredMemberId(memberId: string | null): void {
   }
 }
 
-/**
- * Retrieves the stored auth session token
- */
-export function getStoredAuthToken(): string | null {
-  if (typeof localStorage === 'undefined') return null;
-  return localStorage.getItem(STORAGE_KEY_AUTH_TOKEN);
-}
-
-/**
- * Stores or clears the auth session token
- */
-export function setStoredAuthToken(token: string | null): void {
-  if (typeof localStorage === 'undefined') return;
-  if (token) {
-    localStorage.setItem(STORAGE_KEY_AUTH_TOKEN, token);
-  } else {
-    localStorage.removeItem(STORAGE_KEY_AUTH_TOKEN);
+export function clearLegacyAuthToken(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY_AUTH_TOKEN);
+  } catch {
+    // Storage can be unavailable in private browsing.
   }
 }
 
@@ -384,7 +372,7 @@ export function setStoredAuthMember(member: unknown | null): void {
  * Clears all authentication credentials and member session data
  */
 export function clearAuthSession(): void {
-  setStoredAuthToken(null);
+  clearLegacyAuthToken();
   setStoredAuthMember(null);
 }
 
@@ -410,21 +398,17 @@ export function setStoredPendingUnsubscribeEndpoint(endpoint: string | null): vo
 
 /**
  * Retries unregistering any locally pending push subscription endpoint against the server
- * once an authenticated session token becomes available.
+ * once the member signs in again.
  */
 export async function retryPendingUnsubscribe(): Promise<boolean> {
   const pendingEndpoint = getStoredPendingUnsubscribeEndpoint();
   if (!pendingEndpoint) return true;
-
-  const token = getStoredAuthToken();
-  if (!token) return false;
 
   try {
     const res = await fetch('/api/push/unsubscribe', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ endpoint: pendingEndpoint }),
     });

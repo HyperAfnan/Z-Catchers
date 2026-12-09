@@ -1,3 +1,4 @@
+import { createFixtureSession } from './fixtures/member-session.mjs';
 import assert from 'assert';
 import { DateTime } from 'luxon';
 
@@ -34,7 +35,7 @@ import {
 } from '../src/lib/strikes.ts';
 import { POST as handleInBedPost } from '../src/app/api/members/in-bed/route.ts';
 import { POST as handleWakeUpPost } from '../src/app/api/members/wake-up/route.ts';
-import { createSessionToken, hashPin } from '../src/lib/auth.ts';
+import { hashPin } from '../src/lib/auth.ts';
 
 console.log('🧪 Starting Cron Dispatcher & Manual-Only Sleep State Transitions Suite...\n');
 
@@ -243,7 +244,7 @@ async function run() {
   // -------------------------------------------------------------
   console.log('\n--- Test Case 4: Member manually clicks "I\'m in Bed" -> moves to Asleep ---');
 
-  const sessionToken = createSessionToken({
+  const sessionToken = createFixtureSession({
     memberId: baseMember.id,
     discordId: baseMember.discord_id,
     isModerator: false,
@@ -259,7 +260,7 @@ async function run() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${sessionToken}`,
+      Cookie: `zcatchers_session=${sessionToken}`,
     },
     body: JSON.stringify({ memberId: baseMember.id, action: 'check_in' }),
   });
@@ -286,7 +287,7 @@ async function run() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${sessionToken}`,
+      Cookie: `zcatchers_session=${sessionToken}`,
     },
     body: JSON.stringify({ memberId: baseMember.id, mode: 'button' }),
   });
