@@ -35,7 +35,7 @@ const TIME_FORMAT_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
  */
 export async function GET(request: Request) {
   try {
-    const session = getRequestSession(request);
+    const session = await getRequestSession(request);
     const { data: members, error } = await supabaseAdmin
       .from('members')
       .select('*')

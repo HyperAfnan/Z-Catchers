@@ -41,6 +41,7 @@ await db.exec(followupMigration);
 const scheduleMigration = readFileSync('supabase/migrations/20261208_privilege_schedule_safety.sql', 'utf8');
 assert.ok(schema.includes(scheduleMigration));
 await db.exec(scheduleMigration);
+await db.exec(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
 assert.equal((await db.query("SELECT actor FROM public.strike_moderator_corrections WHERE reason = 'Historical correction'")).rows[0].actor,
   'master_mod');
 assert.equal((await db.query("SELECT to_regprocedure('public.reserve_moderator_passcode_attempt(text,timestamptz)') AS fn")).rows[0].fn, null);
@@ -55,7 +56,7 @@ process.env.MOD_DISCORD_IDS = member.discord_id;
 const { supabaseAdmin } = await import('../src/lib/db.ts');
 const { activeStrikeLog } = await import('../src/lib/strikes.ts');
 const { getScheduleCooldownEffectiveAt, Settings } = await import('../src/lib/sleepEngine.ts');
-const { createSessionToken } = await import('../src/lib/auth.ts');
+const { createDatabaseSession } = await import('./fixtures/member-session.mjs');
 const { pendingScheduleSnapshot } = await import('../src/lib/pendingSchedule.ts');
 const { GET: authMe } = await import('../src/app/api/auth/me/route.ts');
 const { GET: modRead, POST: modRoute } = await import('../src/app/api/mod/route.ts');
@@ -74,7 +75,12 @@ const parameters = {
   moderate_dated_strike: ['p_actor_id', 'p_actor_discord_id', 'p_member_id', 'p_action', 'p_cycle', 'p_source',
     'p_reason', 'p_request_id'],
   get_member_punishments: ['p_member_id', 'p_discord_id', 'p_details'],
-  set_moderator: ['p_actor_id', 'p_actor_discord_id', 'p_target_id', 'p_expected_role', 'p_new_role'],
+  read_member_session: ['p_token_digest', 'p_idle_seconds', 'p_touch'],
+  set_moderator_with_session: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds',
+    'p_target_id', 'p_expected_role', 'p_new_role'],
+  delete_member_with_session: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds', 'p_target_id'],
+  set_member_active: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds', 'p_target_id',
+    'p_expected_active', 'p_expected_access_version', 'p_active'],
   moderate_roster_member: ['p_actor_id', 'p_actor_discord_id', 'p_target_id', 'p_action',
     'p_updates', 'p_expected_updated_at', 'p_expected_pending'],
   moderate_sleep: ['p_actor_id', 'p_actor_discord_id', 'p_target_id', 'p_action', 'p_cycle',
@@ -137,7 +143,8 @@ supabaseAdmin.from = table => {
 };
 supabaseAdmin.rpc = async (name, body) => {
   assert.ok(parameters[name], name);
-  if (beforeRpc) {
+  if (name === 'read_member_session' && readFailure) return { data: null, error: { code: '57014' } };
+  if (beforeRpc && name !== 'read_member_session') {
     const prepare = beforeRpc;
     beforeRpc = undefined;
     await prepare();
@@ -153,12 +160,10 @@ supabaseAdmin.rpc = async (name, body) => {
   }
 };
 
-const session = (row, discordId = row.discord_id) => createSessionToken({
-  memberId: row.id, discordId, isModerator: true, // Simulate a stale compatibility claim.
-});
-const ownerSession = session(owner);
-const modSession = session(mod);
-const memberSession = session(member);
+const session = (row, discordId = row.discord_id) => createDatabaseSession(db, row.id, discordId);
+const ownerSession = await session(owner);
+let modSession = await session(mod);
+let memberSession = await session(member);
 const origin = 'http://localhost:3000';
 const request = (token, body, headers = {}) => new Request(origin + '/api/mod', {
   method: body === undefined ? 'GET' : 'POST',
@@ -178,7 +183,7 @@ try {
   const edit = { action: 'edit_member', member_id: member.id, discord_username: 'Edited' };
   const retired = process.env.MOD_SECRET_PASSCODE;
   await expect(modRoute, 401, null, { ...edit, mod_passcode: retired }, { 'x-mod-passcode': retired });
-  await expect(modRoute, 401, session(mod, member.discord_id), edit);
+  await expect(modRoute, 401, await session(mod, member.discord_id), edit);
   await expect(modRoute, 403, memberSession, edit);
   await expect(modRoute, 403, modSession, edit, { Origin: 'https://other.example' });
   await expect(modRoute, 403, modSession, edit, { Host: '[abc]' });
@@ -210,7 +215,7 @@ try {
   const editSelf = (row, bedtime) => ({ member_id: row.id, bedtime_local: bedtime, mod_passcode: retired });
   for (const row of [member, mod, owner]) {
     const start = DateTime.utc();
-    const result = await expect(updateSchedule, 200, session(row), editSelf(row, '22:45'));
+    const result = await expect(updateSchedule, 200, await session(row), editSelf(row, '22:45'));
     assert.equal(result.cooldown_applied, true);
     assert.ok(DateTime.fromISO(result.pending_effective_at) >= start.plus({ hours: 48 }));
     assert.equal((await getMember(row.id)).bedtime_local, '23:00');
@@ -253,6 +258,7 @@ try {
   assert.equal(applied.bedtime_local, '22:20');
   assert.equal(applied.pending_effective_at, null);
   await db.query("UPDATE public.members SET role = 'member' WHERE id = $1", [member.id]);
+  memberSession = await session(member);
 
   const legacyWeekly = { ...applied.weekly_schedule,
     tue: { bedtime: '21:45', wake_time: '08:00' },
@@ -277,9 +283,14 @@ try {
   await expect(modRoute, 200, modSession, { ...scheduleEdit, expected_updated_at });
   await expect(modRoute, 409, modSession, { ...scheduleEdit, expected_updated_at, bedtime_local: '21:20' });
   assert.equal((await getMember(member.id)).bedtime_local, '22:10');
-  await expect(modRoute, 200, ownerSession, { action: 'toggle_active', member_id: peer.id, is_active: false });
-  await expect(modRoute, 401, session(peer), edit);
-  await expect(modRoute, 200, ownerSession, { action: 'toggle_active', member_id: peer.id, is_active: true });
+  const changePeerAccess = async active => {
+    const current = await getMember(peer.id);
+    return expect(modRoute, 200, ownerSession, { action: 'set_member_active', member_id: peer.id,
+      is_active: active, expected_active: current.is_active, expected_access_version: current.access_version });
+  };
+  await changePeerAccess(false);
+  await expect(modRoute, 401, await session(peer), edit);
+  await changePeerAccess(true);
 
   for (const [handler, body] of [
     [cancelPending, { member_id: peer.id }],
@@ -553,7 +564,7 @@ try {
     const staffRemove = change('2026-11-05', {
       member_id: target.id, action: 'remove_strike', source_id: staffAdd.correction_id,
     });
-    if (target.role === 'moderator') await expect(modRoute, 403, session(target), staffRemove);
+    if (target.role === 'moderator') await expect(modRoute, 403, await session(target), staffRemove);
     const staffRemoved = await expect(modRoute, 200, token, staffRemove);
     assert.equal(staffRemoved.strikes_used, 0);
     assert.equal(staffRemoved.open_count, 0);
@@ -568,6 +579,7 @@ try {
   beforeRpc = () => db.query("UPDATE public.members SET role = 'member' WHERE id = $1", [mod.id]);
   await expect(modRoute, 403, modSession, first);
   await db.query("UPDATE public.members SET role = 'moderator' WHERE id = $1", [mod.id]);
+  modSession = await session(mod);
   await db.exec('UPDATE public.punishment_rollout SET screens_visible = false');
   const addedWhileHidden = await expect(modRoute, 200, modSession, first);
   assert.equal(addedWhileHidden.open_count, null);
@@ -622,12 +634,10 @@ try {
 
   beforeRpc = () => db.query("UPDATE public.members SET role = 'member' WHERE id = $1", [mod.id]);
   await expect(modRoute, 403, modSession, edit);
-  await expect(modRoute, 403, modSession, edit);
-  assert.equal((await expect(authMe, 200, modSession)).member.is_moderator, false);
+  await expect(modRoute, 401, modSession, edit);
+  assert.equal((await expect(authMe, 200, modSession)).authenticated, false);
 
-  const candidateSession = createSessionToken({
-    memberId: candidate.id, discordId: candidate.discord_id, isModerator: false,
-  });
+  const candidateSession = await session(candidate);
   const promote = { action: 'set_moderator', member_id: candidate.id, expected_role: 'member', new_role: 'moderator' };
   const revoke = { ...promote, expected_role: 'moderator', new_role: 'member' };
   const pending = (await expect(updateSchedule, 200, memberSession, editSelf(member, '22:15'))).member;
@@ -635,11 +645,13 @@ try {
   await expect(modRoute, 403, candidateSession, approve);
   assert.equal((await expect(modRoute, 200, ownerSession, promote)).role, 'moderator');
   await expect(modRoute, 409, ownerSession, promote);
-  assert.equal((await expect(authMe, 200, candidateSession)).member.role, 'moderator');
-  assert.equal((await expect(modRoute, 200, candidateSession, approve)).member.bedtime_local, '22:15');
+  assert.equal((await expect(authMe, 200, candidateSession)).authenticated, false);
+  const promotedSession = await session(candidate);
+  assert.equal((await expect(authMe, 200, promotedSession)).member.role, 'moderator');
+  assert.equal((await expect(modRoute, 200, promotedSession, approve)).member.bedtime_local, '22:15');
   assert.equal((await expect(modRoute, 200, ownerSession, revoke)).role, 'member');
-  await expect(modRoute, 403, candidateSession, approve);
-  assert.equal((await expect(authMe, 200, candidateSession)).member.is_moderator, false);
+  await expect(modRoute, 401, promotedSession, approve);
+  assert.equal((await expect(authMe, 200, candidateSession)).authenticated, false);
 
   const { rows: audit } = await db.query('SELECT actor_id, target_id, action FROM public.moderation_actions ORDER BY id');
   assert.deepEqual(audit.filter(row => row.target_id === member.id), [

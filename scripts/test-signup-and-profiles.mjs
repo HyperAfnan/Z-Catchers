@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { hashPin, verifyPin, createSessionToken, verifySessionToken } from '../src/lib/auth.ts';
+import { hashPin, verifyPin } from '../src/lib/auth.ts';
 
 console.log('🧪 Starting Self-Service Profile Signup & Username Login Verification...\n');
 
@@ -79,10 +79,6 @@ async function run() {
     console.log('\n--- 3. Authentication with PIN ---');
     assert(verifyPin(testPin, lookupUser.passcode_hash), 'PIN verification succeeds with correct PIN 8392');
     assert(!verifyPin('0000', lookupUser.passcode_hash), 'PIN verification strictly rejects wrong PIN');
-
-    const sessionToken = createSessionToken(lookupUser.id);
-    const verifiedPayload = verifySessionToken(sessionToken);
-    assert(verifiedPayload && verifiedPayload.memberId === createdMemberId, 'Session token validates and matches created profile');
 
     console.log('\n--- 4. Duplicate Username Prevention ---');
     const { data: existingUser } = await supabaseAdmin

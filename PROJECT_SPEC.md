@@ -348,9 +348,9 @@ Manual push nags require an active member session. A friend can send a bedtime n
 
 ### 5.5 Authentication & Governance
 
-* First-time members use `/join` and Discord OAuth to create a profile. Returning members sign in to the profile already linked to their Discord ID. Member writes require the active profile's linked Discord session.
+* First-time members use `/join` and Discord OAuth to create a profile. Returning members sign in to the profile already linked to their Discord ID. Member writes require a current cookie session linked to the active Discord profile. Signing out revokes that browser session. Role, activation, and link changes require fresh Discord sign-in.
 * Members can update their display name or journal link immediately. A change to an existing sleep schedule or timezone queues for 48 hours and the member can cancel it before it takes effect.
-* Staff access follows the active Discord-linked profile's database role. The sole Owner appoints Moderators from the roster. Moderators can manage members. The Owner can also manage moderators and retains role changes, account activation, webhook tools, and destructive or bulk operations. The Owner uses the normal self-service cooldown. See the [Owner recovery procedure](MODERATION_ROLLOUT_CHECKLIST.md#owner-recovery).
+* Staff access follows the active Discord-linked profile's database role. The sole Owner appoints Moderators from the roster. Moderators can manage members. Moderators may activate or deactivate Members. The Owner can also change Moderator account status and retains role changes, webhook tools, and destructive or bulk operations. An admission block prevents reactivation until the Owner lifts it. The Owner uses the normal self-service cooldown. See the [Owner recovery procedure](MODERATION_ROLLOUT_CHECKLIST.md#owner-recovery).
 * A signed-in member links each device to their profile. The device's service worker uses its own rotation credential to recover updates after the Discord session expires.
 
 ### 5.6 Monthly Strikes & Metastrikes Accountability Engine

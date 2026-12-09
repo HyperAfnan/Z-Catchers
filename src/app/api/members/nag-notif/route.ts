@@ -76,7 +76,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const sessionMemberId = getRequestSessionMemberId(request);
+    const sessionMemberId = await getRequestSessionMemberId(request);
     if (!sessionMemberId) {
       return NextResponse.json({ error: 'Sign in to send a push reminder.' }, { status: 401 });
     }

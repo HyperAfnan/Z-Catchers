@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { canModerateTarget, isSameOriginMutation, ownsDiscordProfile, verifyModeratorSession, type StaffActor } from '@/lib/auth';
+import { canModerateTarget, getRequestSession, isSameOriginMutation, ownsDiscordProfile, verifyModeratorSession, type StaffActor } from '@/lib/auth';
 import { removeInMemorySleepLog, supabaseAdmin, type Member } from '@/lib/db';
 
 export function staffIdentity(actor: StaffActor) {
@@ -7,7 +7,7 @@ export function staffIdentity(actor: StaffActor) {
 }
 
 export function staffWriteError(error: { code?: string; message?: string } | null) {
-  if (error?.code && /^PT(400|403|404|409)$/.test(error.code)) {
+  if (error?.code && /^PT(400|401|403|404|409|428)$/.test(error.code)) {
     return NextResponse.json({ error: error.message }, { status: Number(error.code.slice(2)) });
   }
   console.error('[moderation] Staff write failed:', error?.code);
@@ -15,13 +15,16 @@ export function staffWriteError(error: { code?: string; message?: string } | nul
 }
 
 export async function authorizeProfileAction(request: Request, target: Member, explicitStaffAction = false) {
-  if (!explicitStaffAction && ownsDiscordProfile(request, target)) return null;
+  if (!isSameOriginMutation(request)) {
+    return NextResponse.json({ error: 'Use a same-origin request.' }, { status: 403 });
+  }
+  if (!explicitStaffAction && ownsDiscordProfile(await getRequestSession(request), target)) return null;
 
   const auth = await verifyModeratorSession(request);
   if (!auth.authorized) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
-  if (!isSameOriginMutation(request) || !target.is_active ||
+  if (!target.is_active ||
       !canModerateTarget(auth.actor, target, { allowOwnerSelf: explicitStaffAction })) {
     return NextResponse.json({ error: 'You cannot manage this profile.' }, { status: 403 });
   }

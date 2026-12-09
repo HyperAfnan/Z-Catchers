@@ -22,9 +22,8 @@ import {
   syncPushSubscriptionHealth,
   isPushSupported,
   setStoredAuthMember,
-  setStoredAuthToken,
-  getStoredAuthToken,
   clearAuthSession,
+  clearLegacyAuthToken,
 } from '@/lib/pushClient';
 import type { Member } from '@/lib/db';
 import {
@@ -163,24 +162,26 @@ export default function HomePage() {
 
   const handleLogout = async () => {
     try {
-      await fetch('/api/auth/logout', {
+      const response = await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
       });
-    } catch (err) {
-      console.warn('Logout request error:', err);
-    } finally {
-      clearAuthSession();
-      setCurrentUser(null);
-      setActiveModal(null);
-      setCalendarView(null);
-      setMetastrikeRequest(null);
-      setToastMessage({
-        text: 'Logged out of Fox Den successfully.',
-        type: 'info',
-      });
-      router.replace('/join');
+      if (!response.ok) throw new Error('Sign-out request failed');
+    } catch {
+      setToastMessage({ text: 'Could not sign out. Try again when you’re connected.', type: 'error' });
+      return;
     }
+
+    clearAuthSession();
+    setCurrentUser(null);
+    setActiveModal(null);
+    setCalendarView(null);
+    setMetastrikeRequest(null);
+    setToastMessage({
+      text: 'Logged out of Fox Den successfully.',
+      type: 'info',
+    });
+    router.replace('/join');
   };
 
   const handleMobileTabChange = (tab: MobileNavTab) => {
@@ -199,6 +200,7 @@ export default function HomePage() {
   const refreshModerationAccess = useCallback(() => retrySessionCheck(attempt => attempt + 1), []);
 
   useEffect(() => {
+    clearLegacyAuthToken();
     let isMounted = true;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 8000);
@@ -212,7 +214,6 @@ export default function HomePage() {
         if (data.authenticated && data.member) {
           setCurrentUser(data.member);
           setStoredAuthMember(data.member);
-          if (data.token) setStoredAuthToken(data.token);
           setSessionCheckFailed(false);
           setIsSessionChecked(true);
         } else if (data.authenticated === false) {
@@ -271,11 +272,7 @@ export default function HomePage() {
   // Fetch roster with offline localStorage snapshot caching and fallback
   const fetchRoster = useCallback(async () => {
     try {
-      const token = getStoredAuthToken();
-      const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch('/api/members', { headers });
+      const res = await fetch('/api/members', { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
         if (json.members) {
@@ -350,9 +347,7 @@ export default function HomePage() {
       setCurrentUser((prev) => (prev && prev.id === memberId ? { ...prev, is_in_bed: true, is_woke_up: false } : prev));
       setIsSleepShieldActive(true);
 
-      const token = getStoredAuthToken();
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await fetch('/api/members/in-bed', {
         method: 'POST',
@@ -409,8 +404,6 @@ export default function HomePage() {
       try {
         setIsCheckingIn(true);
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        const token = getStoredAuthToken();
-        if (token) headers['Authorization'] = `Bearer ${token}`;
 
         const res = await fetch('/api/members/wake-up', {
           method: 'POST',
@@ -472,9 +465,7 @@ export default function HomePage() {
   const handleCancelInBed = useCallback(async (memberId: string): Promise<boolean> => {
     try {
       setIsCheckingIn(true);
-      const token = getStoredAuthToken();
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await fetch('/api/members/in-bed', {
         method: 'POST',
@@ -593,13 +584,9 @@ export default function HomePage() {
 
     // 2. Re-fetch roster and current member session in parallel
     try {
-      const token = getStoredAuthToken();
-      const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
       const [rosterRes, authRes] = await Promise.all([
-        fetch('/api/members', { headers }),
-        fetch('/api/auth/me', { headers, cache: 'no-store' }),
+        fetch('/api/members', { cache: 'no-store' }),
+        fetch('/api/auth/me', { cache: 'no-store' }),
       ]);
 
       if (rosterRes.ok) {
@@ -612,7 +599,6 @@ export default function HomePage() {
         if (authJson.authenticated && authJson.member) {
           setCurrentUser(authJson.member);
           setStoredAuthMember(authJson.member);
-          if (authJson.token) setStoredAuthToken(authJson.token);
           processDeepLinkAction(authJson.member);
         } else if (authJson.authenticated === false) {
           clearAuthSession();

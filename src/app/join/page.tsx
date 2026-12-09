@@ -6,7 +6,7 @@ import { FoxMascot } from '@/components/FoxMascot';
 import { detectUserTimezone } from '@/lib/timezone';
 import { TimezoneSelect } from '@/components/TimezoneSelect';
 import {
-  setStoredAuthToken,
+  clearLegacyAuthToken,
   setStoredAuthMember,
 } from '@/lib/pushClient';
 import {
@@ -79,7 +79,8 @@ function JoinPageContent() {
     if (claimToken) return;
 
     let isMounted = true;
-    fetch('/api/auth/me')
+    clearLegacyAuthToken();
+    fetch('/api/auth/me', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (!isMounted) return;
@@ -188,7 +189,6 @@ function JoinPageContent() {
         return;
       }
 
-      if (data.token) setStoredAuthToken(data.token);
       if (data.member) setStoredAuthMember(data.member);
       setSuccessMessage(data.message || 'Welcome to the Fox Den! Entering dashboard...');
 

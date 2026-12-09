@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 process.env.NODE_ENV = 'test';
 process.env.SESSION_SECRET = 'phase-one-rotation-fixture';
-const { createSessionToken } = await import('../src/lib/auth.ts');
+const { createFixtureSession } = await import('./fixtures/member-session.mjs');
 const { supabaseAdmin } = await import('../src/lib/db.ts');
 const { POST } = await import('../src/app/api/push/subscribe/route.ts');
 const base = 'https://push.example.test';
@@ -66,7 +66,7 @@ try {
   const post = async (payload, status, owner, code) => {
     const request = new Request('https://zcatchers.test/api/push/subscribe', {
       method: 'POST',
-      headers: owner ? { Cookie: 'zcatchers_session=' + createSessionToken({
+      headers: owner ? { Cookie: 'zcatchers_session=' + createFixtureSession({
         memberId: owner.id, discordId: owner.discordId,
       }) } : {},
       body: JSON.stringify(payload),
