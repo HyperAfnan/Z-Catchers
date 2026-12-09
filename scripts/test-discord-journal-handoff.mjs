@@ -264,7 +264,7 @@ assert.match(
 );
 assert.match(
   memberCardSource,
-  /if \(!res\.ok\) \{[\s\S]*setHasNagged\(false\);[\s\S]*setLocalNagCount\(\(prev\) => Math\.max\(0, prev - 1\)\);/,
+  /if \(!res\.ok\) \{[\s\S]*setAssistedCycle\(current => current === cycle \? null : current\);[\s\S]*setLocalNagCount\(\(prev\) => Math\.max\(0, prev - 1\)\);/,
   'F4: a failed assist rolls the optimistic state back'
 );
 assert.match(

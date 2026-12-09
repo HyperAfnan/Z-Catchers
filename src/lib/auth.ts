@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import type { Member } from '@/lib/db';
-import { withoutMetastrikeReasons } from '@/lib/rosterPrivacy';
+import { privateMemberFields } from '@/lib/rosterPrivacy';
 
 export const SESSION_COOKIE_NAME = 'zcatchers_session';
 const sessionTokenPattern = /^s2_[A-Za-z0-9_-]{43}$/;
@@ -26,6 +26,7 @@ export interface ClaimTokenPayload {
   discordHandle?: string | null;
   avatarUrl: string | null;
   isModerator: boolean;
+  verifiedGuildId?: string | null;
   exp: number;
 }
 
@@ -435,7 +436,7 @@ export function createClaimToken(
   const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
   const signature = crypto
     .createHmac('sha256', secret)
-    .update('discord-claim-v2.').update(payload)
+    .update('discord-claim-v3.').update(payload)
     .digest('base64url');
   return `${payload}.${signature}`;
 }
@@ -453,7 +454,7 @@ export function verifyClaimToken(token: string | null | undefined): ClaimTokenPa
   const [payload, signature] = parts;
 
   try {
-    const expected = Buffer.from(crypto.createHmac('sha256', getSessionSecret()).update('discord-claim-v2.').update(payload).digest('base64url'));
+    const expected = Buffer.from(crypto.createHmac('sha256', getSessionSecret()).update('discord-claim-v3.').update(payload).digest('base64url'));
     const provided = Buffer.from(signature);
     if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) return null;
 
@@ -499,13 +500,14 @@ export class SessionUnavailableError extends Error {
 
 export async function startDiscordSession(
   response: NextResponse, profile: Pick<Member, 'id' | 'discord_id' | 'access_version'>,
+  guildVerified = false,
 ): Promise<void> {
   const { supabaseAdmin } = await import('@/lib/db');
   const token = 's2_' + crypto.randomBytes(32).toString('base64url');
-  const { data: expiresAt, error } = await supabaseAdmin.rpc('create_member_session', {
+  const { data: expiresAt, error } = await supabaseAdmin.rpc('create_admitted_member_session', {
     p_member_id: profile.id, p_discord_id: profile.discord_id, p_access_version: profile.access_version,
     p_token_digest: digestToken(token), p_idle_seconds: idleSeconds(),
-    p_staff_seconds: staffSeconds(), p_member_seconds: memberSeconds(),
+    p_staff_seconds: staffSeconds(), p_member_seconds: memberSeconds(), p_guild_verified: guildVerified,
   });
   if (error || !expiresAt) throw new SessionUnavailableError(error?.code);
   response.cookies.set({
@@ -573,10 +575,10 @@ export function hasDatabaseModeratorRole(role: Member['role']): boolean {
  * @returns Sanitized Member object safe for client exposure
  */
 export function sanitizeMember(member: Member): Member {
-  const { passcode_hash, access_version, ...rest } = withoutMetastrikeReasons(member);
+  const { passcode_hash } = member;
   const isMod = Boolean(member.is_active && member.discord_id && hasDatabaseModeratorRole(member.role));
   return {
-    ...rest,
+    ...privateMemberFields(member),
     is_moderator: isMod,
     has_pin: Boolean(passcode_hash),
   };

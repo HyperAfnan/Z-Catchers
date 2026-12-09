@@ -348,9 +348,10 @@ Manual push nags require an active member session. A friend can send a bedtime n
 
 ### 5.5 Authentication & Governance
 
-* First-time members use `/join` and Discord OAuth to create a profile. Returning members sign in to the profile already linked to their Discord ID. Member writes require a current cookie session linked to the active Discord profile. Signing out revokes that browser session. Role, activation, and link changes require fresh Discord sign-in.
+* The signed-out app shows Discord sign-in and onboarding without the community roster. First-time members use `/join` and Discord OAuth to verify community guild membership or an Owner-approved exception for their Discord ID before creating a profile. Previously linked profiles retain admission at cutover. Newly enrolled and relinked profiles recheck eligibility at each Discord sign-in. Returning members sign in to the profile already linked to their Discord ID. Member writes require a current cookie session linked to the active Discord profile. Signing out revokes that browser session. Role, activation, and link changes require fresh Discord sign-in.
 * Members can update their display name or journal link immediately. A change to an existing sleep schedule or timezone queues for 48 hours and the member can cancel it before it takes effect.
 * Staff access follows the active Discord-linked profile's database role. The sole Owner appoints Moderators from the roster. Moderators can manage members. Moderators may activate or deactivate Members. The Owner can also change Moderator account status and retains role changes, webhook tools, and destructive or bulk operations. An admission block prevents reactivation until the Owner lifts it. The Owner uses the normal self-service cooldown. See the [Owner recovery procedure](MODERATION_ROLLOUT_CHECKLIST.md#owner-recovery).
+* The Owner manages admission exceptions and blocks by verified Discord ID. An admission block deactivates a linked account and survives account deletion. Lifting a block restores admission eligibility. Reactivating an existing profile uses the separate account-status action.
 * A signed-in member links each device to their profile. The device's service worker uses its own rotation credential to recover updates after the Discord session expires.
 
 ### 5.6 Monthly Strikes & Metastrikes Accountability Engine
@@ -405,7 +406,7 @@ Manual push nags require an active member session. A friend can send a bedtime n
      * **Indigo/Blue:** Checked into bed on time (currently sleeping or wake time pending).
      * **Amber/Purple:** Excused pass or Metastrike used.
      * **Rose/Red:** Late or missed sleep check-in.
-   * **Strike and Metastrike history:** Signed-in members can open dated strike and Metastrike details in My Sleep or on another active member's calendar. A strike stays on its stored sleep-cycle date even if issued after midnight. Details show available times, source, and status, including replacements and removals. Request reasons and decisions remain private.
+   * **Strike and Metastrike history:** Signed-in members can open dated strike and Metastrike details in My Sleep or on another active member's calendar. A strike stays on its stored sleep-cycle date even if issued after midnight. Shared sleep history shows each night's status. Exact check-in and wake times, duration, and monthly sleep summaries are available in My Sleep. Shared strike history shows dated entries, sources, and status, including replacements and removals. Request reasons and decisions remain private.
    * **3-Pill Monthly Summary Bar:**
      * Average Sleep Duration (e.g., `7h 32m`)
      * Average Bed & Wake Times (e.g., `23:18 → 07:05`, calculated circular across midnight)

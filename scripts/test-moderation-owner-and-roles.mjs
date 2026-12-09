@@ -160,7 +160,12 @@ await withDatabase(liveSchema, async db => {
       await createDatabaseSession(db, row.id, discordId);
     const origin = 'http://localhost:3000';
     const ownerCookie = await session(owner);
-    const promote = { action: 'set_moderator', member_id: member.id, expected_role: 'member', new_role: 'moderator' };
+    const reviewedAccess = async id => (await db.query(
+      'SELECT discord_id AS expected_discord_id, access_version AS expected_access_version FROM public.members WHERE id = $1',
+      [id],
+    )).rows[0];
+    const promote = { action: 'set_moderator', member_id: member.id, expected_role: 'member', new_role: 'moderator',
+      ...await reviewedAccess(member.id) };
     const revoke = { ...promote, expected_role: 'moderator', new_role: 'member' };
     const post = (cookie, body, headers = {}) => POST(new Request(origin + '/api/mod', {
       method: 'POST', headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json', ...headers },
@@ -207,7 +212,7 @@ await withDatabase(liveSchema, async db => {
     const promotedCookie = await session(member);
     assert.equal((await verify(promotedCookie)).authorized, true);
     await db.query('UPDATE public.members SET is_active = false WHERE id = $1', [member.id]);
-    assert.equal((await expect(post(ownerCookie, revoke), 200)).role, 'member');
+    assert.equal((await expect(post(ownerCookie, { ...revoke, ...await reviewedAccess(member.id) }), 200)).role, 'member');
     assert.equal(await getRole(db, member), 'member');
     await db.query('UPDATE public.members SET is_active = true WHERE id = $1', [member.id]);
     assert.equal((await verify(promotedCookie)).authorized, false);
@@ -253,7 +258,8 @@ await withDatabase(liveSchema, async db => {
       [owner.discord_id, owner.id]), { code: 'PT403' });
     await expect(post(ownerCookie, promote), 401);
     const recoveredCookie = await session(owner, newDiscordId);
-    await expect(post(recoveredCookie, promote), 200);
+    await expect(post(recoveredCookie, promote), 409);
+    await expect(post(recoveredCookie, { ...promote, ...await reviewedAccess(member.id) }), 200);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

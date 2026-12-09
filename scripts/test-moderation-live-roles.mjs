@@ -42,6 +42,7 @@ const scheduleMigration = readFileSync('supabase/migrations/20261208_privilege_s
 assert.ok(schema.includes(scheduleMigration));
 await db.exec(scheduleMigration);
 await db.exec(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8'));
 assert.equal((await db.query("SELECT actor FROM public.strike_moderator_corrections WHERE reason = 'Historical correction'")).rows[0].actor,
   'master_mod');
 assert.equal((await db.query("SELECT to_regprocedure('public.reserve_moderator_passcode_attempt(text,timestamptz)') AS fn")).rows[0].fn, null);
@@ -638,7 +639,12 @@ try {
   assert.equal((await expect(authMe, 200, modSession)).authenticated, false);
 
   const candidateSession = await session(candidate);
-  const promote = { action: 'set_moderator', member_id: candidate.id, expected_role: 'member', new_role: 'moderator' };
+  const reviewedAccess = async () => (await db.query(
+    'SELECT discord_id AS expected_discord_id, access_version AS expected_access_version FROM public.members WHERE id = $1',
+    [candidate.id],
+  )).rows[0];
+  const promote = { action: 'set_moderator', member_id: candidate.id, expected_role: 'member', new_role: 'moderator',
+    ...await reviewedAccess() };
   const revoke = { ...promote, expected_role: 'moderator', new_role: 'member' };
   const pending = (await expect(updateSchedule, 200, memberSession, editSelf(member, '22:15'))).member;
   const approve = { ...approval, expected_pending: pendingScheduleSnapshot(pending) };
@@ -649,7 +655,7 @@ try {
   const promotedSession = await session(candidate);
   assert.equal((await expect(authMe, 200, promotedSession)).member.role, 'moderator');
   assert.equal((await expect(modRoute, 200, promotedSession, approve)).member.bedtime_local, '22:15');
-  assert.equal((await expect(modRoute, 200, ownerSession, revoke)).role, 'member');
+  assert.equal((await expect(modRoute, 200, ownerSession, { ...revoke, ...await reviewedAccess() })).role, 'member');
   await expect(modRoute, 401, promotedSession, approve);
   assert.equal((await expect(authMe, 200, candidateSession)).authenticated, false);
 

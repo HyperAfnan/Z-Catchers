@@ -13,6 +13,7 @@ import { ModeratorPunishmentQueue } from '@/components/ModeratorPunishmentQueue'
 import { ModeratorMetastrikeQueue } from '@/components/ModeratorMetastrikeQueue';
 import { ModeratorStrikeReview } from '@/components/ModeratorStrikeReview';
 import { ResponsiveDialog } from '@/components/ResponsiveDialog';
+import { CommunityAdmissionControls } from '@/components/CommunityAdmissionControls';
 import { RosterRoleAction, type ModeratorRoleChange } from '@/components/RosterRoleAction';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { FoxMascot } from './FoxMascot';
@@ -305,7 +306,8 @@ export function ModDrawer({
     }
     if (roleChangeTarget && (!isOwner || !selectedMember || !canManage(selectedMember) || rosterRefreshFailed ||
       selectedMember.role !== roleChangeTarget.role || selectedMember.is_active !== roleChangeTarget.is_active ||
-      selectedMember.discord_id !== roleChangeTarget.discord_id)) setRoleChangeTarget(null);
+      selectedMember.discord_id !== roleChangeTarget.discord_id ||
+      selectedMember.access_version !== roleChangeTarget.access_version)) setRoleChangeTarget(null);
     if (confirmation && (!selectedMember || !canManage(selectedMember) || rosterRefreshFailed ||
       selectedMember.role !== confirmation.member.role || selectedMember.is_active !== confirmation.member.is_active ||
       selectedMember.is_in_bed !== confirmation.member.is_in_bed ||
@@ -1559,6 +1561,7 @@ export function ModDrawer({
                   <button type="button" onClick={() => void refreshRoster()} disabled={loadingMembers || Boolean(actionLoadingId)}
                     className={secondaryButton}>Refresh roster</button>
                 </div>
+                {isOwner && <CommunityAdmissionControls onChanged={async () => { await refreshRoster(); await onRosterChanged(); }} />}
                 {isOwner && hasDemoMembers && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-night-border p-3 text-sm">
                     <p className="text-cream-secondary">Demo profiles are still on the roster.</p>

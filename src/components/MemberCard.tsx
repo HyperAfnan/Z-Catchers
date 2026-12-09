@@ -114,7 +114,8 @@ export function MemberCard({
 
   // Local Nag Assist State with optimistic increment & rollback
   const [localNagCount, setLocalNagCount] = useState<number>(member.nag_assists_count || 0);
-  const [hasNagged, setHasNagged] = useState(false);
+  const [assistedCycle, setAssistedCycle] = useState<string | null>(null);
+  const hasNagged = assistedCycle === state.sleepCycleDate;
 
   // Open member profile & schedule timetable modal
   const handleProfileClick = () => {
@@ -231,7 +232,8 @@ export function MemberCard({
   const handleNagJournalClick = async () => {
     triggerHaptic(15);
     if (!hasNagged) {
-      setHasNagged(true);
+      const cycle = state.sleepCycleDate;
+      setAssistedCycle(cycle);
       setLocalNagCount((prev) => prev + 1);
       setCardError(null);
       try {
@@ -243,14 +245,17 @@ export function MemberCard({
         });
         if (!res.ok) {
           // Rollback on server failure
-          setHasNagged(false);
+          setAssistedCycle(current => current === cycle ? null : current);
           setLocalNagCount((prev) => Math.max(0, prev - 1));
           setCardError('Could not record nag assist.');
           setTimeout(() => setCardError(null), 3000);
+        } else {
+          const result = await res.json();
+          setLocalNagCount(result.totalAssists);
         }
       } catch {
         // Rollback on network failure
-        setHasNagged(false);
+        setAssistedCycle(current => current === cycle ? null : current);
         setLocalNagCount((prev) => Math.max(0, prev - 1));
         setCardError('Network error recording nag.');
         setTimeout(() => setCardError(null), 3000);

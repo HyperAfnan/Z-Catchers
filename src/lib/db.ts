@@ -56,6 +56,7 @@ export type WeeklySchedule = Record<DayKey, DailySchedule>;
 export interface Member {
   id: string;
   discord_id?: string | null;
+  verified_discord_handle?: string | null;
   discord_username: string;
   discord_handle: string | null;
   avatar_url: string | null;
@@ -66,13 +67,13 @@ export interface Member {
   weekend_bedtime_local?: string | null; // "HH:mm" for Friday & Saturday nights (optional)
   weekend_wake_time_local?: string | null; // "HH:mm" for weekend mornings (optional)
   weekly_schedule?: WeeklySchedule | null;
-  pending_bedtime_local: string | null;
-  pending_wake_time_local: string | null;
-  pending_timezone: string | null;
+  pending_bedtime_local?: string | null;
+  pending_wake_time_local?: string | null;
+  pending_timezone?: string | null;
   pending_weekend_bedtime_local?: string | null;
   pending_weekend_wake_time_local?: string | null;
   pending_weekly_schedule?: WeeklySchedule | null;
-  pending_effective_at: string | null; // ISO timestamp
+  pending_effective_at?: string | null; // ISO timestamp
   role: 'member' | 'moderator' | 'owner';
   is_moderator?: boolean;
   onboarding_completed?: boolean;
@@ -91,8 +92,8 @@ export interface Member {
   last_notified_cycle_date?: string | null;
   last_woke_up_at?: string | null; // ISO timestamp of most recent wake-up
   last_wake_cycle_date?: string | null; // "YYYY-MM-DD" representing the latest logged wake cycle
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   // Dynamic runtime properties (hydrated by /api/members)
   strike_counts_unavailable?: boolean;
   is_in_bed?: boolean;
@@ -100,6 +101,7 @@ export interface Member {
   in_bed_at?: string | null;
   streak_days?: number;
   nag_assists_count?: number;
+  shared_checkin_cycle_date?: string;
   tonight_strike_log?: Omit<ActiveNightlyStrikeLog, 'reason'> | null;
   convertible_strike_log?: Omit<ActiveNightlyStrikeLog, 'reason'> | null;
   open_punishment_count?: number | null;

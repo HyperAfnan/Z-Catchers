@@ -7,8 +7,12 @@ import {
   createClaimToken, getRequestSession, getSessionSecret, hashPin, sanitizeMember,
   startDiscordSession, verifyClaimToken, verifyModeratorSession, verifyPin,
 } from '../src/lib/auth.ts';
-import { supabaseAdmin } from '../src/lib/db.ts';
+import { setInMemoryMember, supabaseAdmin } from '../src/lib/db.ts';
 import { GET as authMe } from '../src/app/api/auth/me/route.ts';
+import { GET as claimDetails, POST as claimProfile } from '../src/app/api/auth/claim-profile/route.ts';
+import { GET as getAssist, POST as postAssist } from '../src/app/api/members/nag-assist/route.ts';
+import { GET as getRoster } from '../src/app/api/members/route.ts';
+import { verifyCommunityGuild } from '../src/lib/communityAdmission.ts';
 import { POST as logout } from '../src/app/api/auth/logout/route.ts';
 import { POST as moderate } from '../src/app/api/mod/route.ts';
 import { POST as webhook } from '../src/app/api/mod/webhook/route.ts';
@@ -17,8 +21,10 @@ import { GET as oldRegisterPage, POST as oldRegister } from '../src/app/api/auth
 
 const db = new PGlite();
 const migration = readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8');
+const phaseThree = readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8');
 const schema = readFileSync('supabase/schema.sql', 'utf8').replace('CREATE EXTENSION IF NOT EXISTS "pgcrypto";', '');
-assert.ok(schema.endsWith(migration));
+assert.ok(schema.includes(migration));
+assert.ok(schema.endsWith(phaseThree));
 await db.exec(`
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
   CREATE SCHEMA auth; CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS 'SELECT current_user::text';
@@ -35,6 +41,7 @@ const { rows: [owner, mod, peer, member, blocked, candidate] } = await db.query(
   RETURNING *
 `);
 await db.exec(migration);
+await db.exec(phaseThree);
 
 const dbRpc = async (name, args) => {
   const keys = Object.keys(args);
@@ -66,8 +73,10 @@ supabaseAdmin.from = table => {
     eq(key, value) { values[key] = value; return this; },
     async maybeSingle() {
       assert.equal(table, 'members');
-      const row = await profile(values.id);
-      return { data: row?.discord_id === values.discord_id && row.is_active === values.is_active ? row : null, error: null };
+      const row = values.id ? await profile(values.id) : (await db.query(
+        'SELECT * FROM public.members WHERE discord_id = $1', [values.discord_id])).rows[0];
+      const matches = row && Object.entries(values).every(([field, value]) => row[field] === value);
+      return { data: matches ? row : null, error: null };
     },
     in() { return this; },
     then(resolve) {
@@ -233,14 +242,17 @@ try {
   await expect(webhook(request('/api/mod/webhook', staleOwner, { action: 'verify' })), 428);
 
   const reviewedCandidate = await activation(candidate, false);
-  const promoteBody = { action: 'set_moderator', member_id: candidate.id, expected_role: 'member', new_role: 'moderator' };
+  const promoteBody = { action: 'set_moderator', member_id: candidate.id, expected_role: 'member', new_role: 'moderator',
+    expected_discord_id: candidate.discord_id, expected_access_version: reviewedCandidate.expected_access_version };
   beforeActiveWrite = () => db.query("UPDATE public.members SET role = 'moderator' WHERE id = $1", [candidate.id]);
   await expect(action(peerCookie, reviewedCandidate), 403);
   assert.equal(await getRequestSession(request('/api/auth/me', candidateCookie)), null);
   const promoted = await signIn(candidate);
   assert.equal((await verifyModeratorSession(request('/api/mod', promoted))).authorized, true);
   await expect(action(peerCookie, { ...promoteBody, expected_role: 'moderator', new_role: 'member' }), 403);
-  await expect(action(ownerCookie, { ...promoteBody, expected_role: 'moderator', new_role: 'member' }), 200);
+  const demote = { ...promoteBody, expected_role: 'moderator', new_role: 'member' };
+  await expect(action(ownerCookie, demote), 409);
+  await expect(action(ownerCookie, { ...demote, expected_access_version: (await profile(candidate.id)).access_version }), 200);
   assert.equal(await getRequestSession(request('/api/auth/me', promoted)), null);
 
   const raceCookie = await signIn(peer);
@@ -258,11 +270,93 @@ try {
   await db.query('UPDATE public.members SET discord_id = $2 WHERE id = $1', [peer.id, peer.discord_id]);
   assert.equal(await getRequestSession(request('/api/auth/me', relinked)), null);
 
+  const guild = '1234567890';
+  process.env.DISCORD_COMMUNITY_GUILD_ID = guild;
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const [status, body, outcome] of [
+      [200, { user: { id: '2200' }, pending: false }, guild],
+      [200, { user: { id: '2200' }, pending: true }, null],
+      [404, { code: 10007 }, null],
+      [503, {}, 'unavailable'],
+      [200, { user: { id: '2201' } }, 'unavailable'],
+    ]) {
+      globalThis.fetch = async (url, init) => {
+        assert.equal(url, `https://discord.com/api/v10/users/@me/guilds/${guild}/member`);
+        assert.equal(init.headers.Authorization, 'Bearer provider-fixture');
+        return Response.json(body, { status });
+      };
+      if (outcome === 'unavailable') {
+        await assert.rejects(verifyCommunityGuild('provider-fixture', '2200'), /Could not verify/);
+      } else {
+        assert.equal(await verifyCommunityGuild('provider-fixture', '2200'), outcome);
+      }
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const admissionAction = (cookie, id, decision) => action(cookie, {
+    action: 'set_community_admission', discord_id: id, decision,
+  });
+  const claimCookie = (discordId, verifiedGuildId = null) => 'zcatchers_claim_token=' + createClaimToken({
+    discordId, verifiedGuildId, discordUsername: 'Similar Name', discordHandle: '@verified',
+    avatarUrl: null, isModerator: false,
+  }, 10);
+  const registration = { discord_username: 'Similar Name', discord_handle: '@editable',
+    journal_url: 'https://discord.com/channels/1/2', timezone: 'UTC', bedtime_local: '23:00', wake_time_local: '07:00' };
+  const finishClaim = (discordId, server = null) => claimProfile(request('/api/auth/claim-profile',
+    claimCookie(discordId, server), registration));
+  await expect(getRoster(request('/api/members')), 401);
+  await expect(claimDetails(request('/api/auth/claim-profile', claimCookie('2200'))), 403);
+  await expect(finishClaim('2200'), 403);
+  await expect(finishClaim('2200', '8181'), 403);
+  const admitted = await expect(finishClaim('2200', guild), 201);
+  assert.equal(admitted.member.verified_discord_handle, '@verified');
+  assert.equal(admitted.member.discord_handle, '@editable');
+  await expect(finishClaim('2200', guild), 409);
+  await assert.rejects(() => signIn(admitted.member), /Could not verify/);
+  await expect(admissionAction(await signIn(mod), '2201', 'approve'), 403);
+  await expect(admissionAction(staleOwner, '2201', 'approve'), 428);
+  await expect(admissionAction(ownerCookie, owner.discord_id, 'block'), 403);
+  assert.equal((await expect(admissionAction(ownerCookie, '2201', 'approve'), 200)).admission.approved, true);
+  await expect(admissionAction(ownerCookie, '2201', 'approve'), 200);
+  const exception = await expect(finishClaim('2201'), 201);
+  const exceptionSession = await signIn(exception.member);
+  await expect(admissionAction(ownerCookie, '2201', 'revoke'), 200);
+  assert.equal(await getRequestSession(request('/api/auth/me', exceptionSession)), null);
+  await assert.rejects(() => signIn(exception.member), /Could not verify/);
+  assert.equal((await expect(admissionAction(ownerCookie, member.discord_id, 'block'), 200)).admission.blocked, true);
+  await expect(admissionAction(ownerCookie, member.discord_id, 'block'), 200);
+  await expect(getRoster(request('/api/members', memberCookie)), 401);
+  await expect(action(await signIn(mod), await activation(member, true)), 403);
+  await db.query('DELETE FROM public.members WHERE id = $1', [member.id]);
+  await expect(finishClaim(member.discord_id, guild), 403);
+  await expect(admissionAction(ownerCookie, member.discord_id, 'lift'), 200);
+  await expect(finishClaim(member.discord_id, guild), 201);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM public.community_admission_actions')).rows[0].count, 4);
+
+  setInMemoryMember(await profile(admitted.member.id));
+  const assistPath = '/api/members/nag-assist';
+  const assistBody = { sleeper_id: admitted.member.id, visitor_id: 'ignored-by-server' };
+  await expect(postAssist(request(assistPath, null, assistBody)), 401);
+  await expect(getAssist(request(assistPath + '?sleeper_id=' + admitted.member.id)), 401);
+  const firstAssist = await expect(postAssist(request(assistPath, ownerCookie, assistBody)), 200);
+  const duplicateAssist = await expect(postAssist(request(assistPath, ownerCookie, { ...assistBody, visitor_id: 'new' })), 200);
+  assert.equal(firstAssist.alreadyAssisted, false);
+  assert.equal(duplicateAssist.alreadyAssisted, true);
+  assert.equal(duplicateAssist.totalAssists, 1);
+  await db.query('UPDATE public.members SET is_active = false WHERE id = $1', [admitted.member.id]);
+  setInMemoryMember(await profile(admitted.member.id));
+  await expect(postAssist(request(assistPath, ownerCookie, assistBody)), 404);
+
   for (const role of ['anon', 'authenticated']) {
     await db.exec('SET ROLE ' + role);
     await assert.rejects(db.query('SELECT token_digest FROM public.member_sessions'), { code: '42501' });
     await assert.rejects(db.query("SELECT public.read_member_session('abc', 43200, true)"), { code: '42501' });
     await assert.rejects(db.query('SELECT * FROM public.community_admission_blocks'), { code: '42501' });
+    await assert.rejects(db.query('SELECT * FROM public.community_admission_actions'), { code: '42501' });
+    await assert.rejects(db.query("SELECT public.get_community_admission('2200')"), { code: '42501' });
     await db.exec('RESET ROLE');
   }
   for (const [read, write] of [[oldLoginPage, oldLogin], [oldRegisterPage, oldRegister]]) {

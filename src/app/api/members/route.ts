@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import {
-  supabase,
   supabaseAdmin,
   Member,
   fetchAllNotificationLogs,
@@ -9,8 +8,8 @@ import {
   getInMemorySleepLogs,
 } from '@/lib/db';
 import { checkCooldownPromotion, calculateSleepStreak, getSleepCycleDate, getCurrentStrikeMonth } from '@/lib/sleepEngine';
-import { sanitizeMember, getRequestSession } from '@/lib/auth';
-import { toValidLuxonZone, isValidTimezone, formatGmtOffset } from '@/lib/timezone';
+import { sanitizeMember, getRequestSession, ownsDiscordProfile } from '@/lib/auth';
+import { toValidLuxonZone } from '@/lib/timezone';
 import {
   activeStrikeLog,
   resolveMemberStrikeCounts,
@@ -20,22 +19,21 @@ import {
   getMonthlyStrikeCountsBatch,
 } from '@/lib/strikes';
 import { DateTime } from 'luxon';
-import { getOpenPunishmentCount } from '@/lib/punishments';
-import { rosterStrikeLog } from '@/lib/rosterPrivacy';
+import { getOpenPunishmentCount, punishmentResponse } from '@/lib/punishments';
+import { rosterStrikeLog, sharedRosterMember } from '@/lib/rosterPrivacy';
 
-const DISCORD_JOURNAL_REGEX = /^https:\/\/(ptb\.|canary\.)?discord\.com\/channels\/\d+\/\d+(\/\d+)?$/;
-const TIME_FORMAT_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
  * GET: Fetch community roster with hydrated sleep states, streaks, assists, and strike statuses.
  * Uses batched queries for member strike logs and parallel count resolution.
  *
- * @param request - Incoming HTTP request with optional session token
+ * @param request - Incoming HTTP request with a current linked Discord session
  * @returns JSON response containing list of processed active members
  */
 export async function GET(request: Request) {
   try {
     const session = await getRequestSession(request);
+    if (!session) return punishmentResponse({ error: 'Sign in with Discord.' }, 401);
     const { data: members, error } = await supabaseAdmin
       .from('members')
       .select('*')
@@ -43,15 +41,12 @@ export async function GET(request: Request) {
       .order('discord_username', { ascending: true });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return punishmentResponse({ error: 'The roster is currently unavailable.' }, 503);
     }
 
-    const viewer = session?.discordId && members?.find(member =>
-      member.id === session.memberId && member.discord_id === session.discordId
-    );
-    const openCount = viewer && session?.discordId
-      ? getOpenPunishmentCount(viewer.id, session.discordId)
-      : null;
+    const viewer = members?.find(member => ownsDiscordProfile(session, member));
+    if (!viewer) return punishmentResponse({ error: 'Sign in with Discord.' }, 401);
+    const openCount = getOpenPunishmentCount(viewer.id, session.discordId);
     const nowUtc = DateTime.utc();
 
     // Query recent check-ins for streak calculation and today's status (paginated to avoid PostgREST row cap)
@@ -250,12 +245,13 @@ export async function GET(request: Request) {
       }
       const strikeInfo = result.status === 'fulfilled' ? result.value : undefined;
       const logKey = getStrikeLogKey(item.hydratedMember.id, item.localDateStr);
+      const isOwnProfile = viewer.id === item.hydratedMember.id;
       const tonightLog = rosterStrikeLog(activeStrikeLog(strikeLogsMap.get(logKey)));
       const is_metastrike_active = tonightLog?.record_type === 'metastrike';
       const convertibleLog = rosterStrikeLog(activeStrikeLog(recentStrikesMap.get(item.hydratedMember.id)));
 
       return {
-        ...sanitizeMember(item.hydratedMember),
+        ...(isOwnProfile ? sanitizeMember(item.hydratedMember) : sharedRosterMember(item.hydratedMember)),
         is_in_bed: item.is_in_bed,
         is_woke_up: item.is_woke_up,
         streak_days: item.streak_days,
@@ -266,17 +262,19 @@ export async function GET(request: Request) {
         metastrikes_used: strikeInfo?.metastrikes_used,
         metastrikes_count: strikeInfo?.metastrikes_used,
         strike_cycle_month: strikeInfo?.strike_cycle_month,
-        tonight_strike_log: tonightLog,
-        convertible_strike_log: convertibleLog,
         is_metastrike_active,
-        ...(viewer && viewer.id === item.hydratedMember.id ? { open_punishment_count: viewerOpenCount } : {}),
+        ...(!isOwnProfile && item.is_in_bed && { shared_checkin_cycle_date: item.localDateStr }),
+        ...(isOwnProfile && {
+          tonight_strike_log: tonightLog,
+          convertible_strike_log: convertibleLog,
+          open_punishment_count: viewerOpenCount,
+        }),
       };
     });
 
-    return NextResponse.json({ members: processedMembers }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return punishmentResponse({ members: processedMembers, viewerId: viewer.id });
+  } catch {
+    return punishmentResponse({ error: 'The roster is currently unavailable.' }, 503);
   }
 }
 

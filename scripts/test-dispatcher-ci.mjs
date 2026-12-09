@@ -257,6 +257,7 @@ sql(readFileSync('supabase/migrations/20261129_staff_strike_corrections.sql', 'u
 sql(readFileSync('supabase/migrations/20261130_private_strike_history.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261208_privilege_schedule_safety.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
+sql(readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8'));
 assert.equal(cutoverQueue(), queuedBeforeCutover);
 assert.equal(sql("SELECT id, discord_id, is_active FROM public.members WHERE role = 'owner'"),
   `${cutoverOwnerId}|${discordAccounts.owner}|t`);
@@ -323,6 +324,7 @@ const env = {
   DISCORD_CLIENT_ID: '100000000000000010',
   DISCORD_CLIENT_SECRET: fixtureSecret(),
   DISCORD_COMMUNITY_WEBHOOK_URL: '',
+  DISCORD_COMMUNITY_GUILD_ID: '100000000000000011',
   DISCORD_SMOKE_ACCOUNTS: JSON.stringify(discordAccounts),
 };
 const db = createClient(apiUrl, serviceKey, { auth: { persistSession: false } });
@@ -519,7 +521,7 @@ try {
   };
   const callback = await discordCallback('newcomer');
   const join = new URL(callback.headers.get('location'));
-  assert.equal(join.origin + join.pathname, appOrigin + '/join');
+  assert.equal(join.href, appOrigin + '/join?claim=1');
   const onboardingCookie = cookieFrom(callback, 'zcatchers_claim_token');
   await post('/api/auth/claim-profile', onboardingCookie, { ...profile, journal_url: 123 }, 400);
   await post('/api/auth/claim-profile', onboardingCookie, { ...profile, wake_time_local: profile.bedtime_local }, 400);
@@ -527,7 +529,7 @@ try {
     ...profile, weekly_schedule: { mon: { bedtime: 123, wake_time: '07:00' } },
   }, 400);
   const { member: newcomer, token: browserToken } = await post('/api/auth/claim-profile', onboardingCookie, {
-    ...profile, timezone: 'UTC', claim_token: join.searchParams.get('claim_token'), option: 'new',
+    ...profile, timezone: 'UTC', option: 'new',
   }, 201);
   assert.equal(browserToken, undefined);
   const newcomerCookie = await signIn('newcomer', newcomer.id, false, 'member');
@@ -906,7 +908,10 @@ try {
   console.log('Verified visibility rollback and reopening preserve completed history and keep the new writer active.');
 
   const origin = { Origin: appOrigin };
-  const promote = { action: 'set_moderator', member_id: newcomer.id, expected_role: 'member', new_role: 'moderator' };
+  const reviewedAccess = id => JSON.parse(sql(`SELECT jsonb_build_object('expected_discord_id', discord_id,
+    'expected_access_version', access_version) FROM public.members WHERE id = '${id}'`));
+  const promote = { action: 'set_moderator', member_id: newcomer.id, expected_role: 'member', new_role: 'moderator',
+    ...reviewedAccess(newcomer.id) };
   const revoke = { ...promote, expected_role: 'moderator', new_role: 'member' };
   await post('/api/mod', dbModCookie, promote, 403, origin);
   await post('/api/mod', secondModCookie, promote, 403, origin);
@@ -935,7 +940,7 @@ try {
     { ...origin, 'x-mod-passcode': retiredPasscode });
   await post('/api/mod', newcomerCookie, approveCutoverRequest, 403, origin);
   assert.equal(cutoverQueue(), queuedBeforeCutover);
-  assert.equal((await post('/api/mod', ownerCookie, promote, 200, origin)).role, 'moderator');
+  assert.equal((await post('/api/mod', ownerCookie, { ...promote, ...reviewedAccess(newcomer.id) }, 200, origin)).role, 'moderator');
   assert.equal((await sessionState(newcomerCookie)).authenticated, false);
   const promotedCookie = await signIn('newcomer', newcomer.id, true, 'moderator');
   const moderatorReviewed = await readCutoverRequest(promotedCookie);
@@ -945,7 +950,7 @@ try {
     WHERE id = '${cutoverMemberId}'`), '22:30|Asia/Kolkata|t');
   assert.equal(sql(`SELECT actor_id FROM public.moderation_actions
     WHERE target_id = '${cutoverMemberId}' AND action = 'approve_cooldown'`), newcomer.id);
-  assert.equal((await post('/api/mod', ownerCookie, revoke, 200, origin)).role, 'member');
+  assert.equal((await post('/api/mod', ownerCookie, { ...revoke, ...reviewedAccess(newcomer.id) }, 200, origin)).role, 'member');
   await post('/api/mod', promotedCookie, approveCutoverRequest, 401, origin);
   assert.equal((await fetch(appOrigin + '/api/mod', { headers: { Cookie: promotedCookie } })).status, 401);
   console.log('Verified the upgrade preserved the queued request, a freshly signed-in Moderator approved it, and demotion revoked that session.');
@@ -1435,7 +1440,12 @@ try {
     assert.equal(dueProfile(), reviewedDue);
     assert.equal(strikeState(), initialStrikeState);
   };
-  const phaseRoster = await fetch(appOrigin + '/api/members').then(response => response.json());
+  await getTaskData('/api/members', '', 401);
+  await getTaskData('/api/members/sleep-history?memberId=' + phaseMember, '', 401);
+  const phaseRoster = await getTaskData('/api/members', regularCookie);
+  const sharedRow = phaseRoster.members.find(member => member.id === phaseMember);
+  assert.equal(sharedRow.pending_effective_at, undefined);
+  assert.equal(sharedRow.discord_id, undefined);
   assertRosterProjection(phaseRoster);
   const staffRoster = await fetch(appOrigin + '/api/mod', { headers: { Cookie: ownerCookie } }).then(response => response.json());
   assertRosterProjection(staffRoster);
@@ -1472,7 +1482,7 @@ try {
   assert.ok(recoveryResult.startsWith(`${owner.id}|${discordAccounts['recovered-owner']}|t|`));
   sql(recovery);
   assert.equal(recoveredOwner(), recoveryResult);
-  const revokeAfterRecovery = { action: 'set_moderator', member_id: newcomer.id, expected_role: 'moderator', new_role: 'member' };
+  const revokeAfterRecovery = { ...revoke, ...reviewedAccess(newcomer.id) };
   await post('/api/mod', ownerCookie, revokeAfterRecovery, 401, origin);
   const recoveredCookie = await signIn('recovered-owner', owner.id, true, 'owner');
   await post('/api/mod', recoveredCookie, revokeAfterRecovery, 200, origin);

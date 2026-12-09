@@ -1,6 +1,6 @@
 # Privilege and accountability hardening plan
 
-**Status** Phases 0 and 1 are merged into dev. Phase 2 is implemented on its feature branch. The December 8 audit used production main at **9795e26** ([PR #143][release]). Verify the app release and database migration state before production changes.
+**Status** Phases 0–2 are merged into dev. Phase 3 is implemented on its feature branch. The December 8 audit used production main at **9795e26** ([PR #143][release]). Verify the app release and database migration state before production changes.
 
 [Production privilege audit](HANDOFF.md#december-8--production-privilege-audit) · [Feature branch workflow](PUNISHMENTS_IMPLEMENTATION_PLAN.md#feature-branch-workflow) · [Production release checklist](PUNISHMENTS_RELEASE_CHECKLIST.md)
 
@@ -69,6 +69,8 @@ Account activation and admission blocks are separate. A Moderator can reverse an
 - Verify enrollment against the community Discord guild or an Owner-approved admission for a verified Discord ID. Reconcile existing linked profiles before enforcement. Preserve history and identity links, define how returning users are rechecked, and fail closed for new admission during provider outages. Track access blocks independently of the member row so deleting a blocked profile cannot reopen enrollment. Keep account activation and any block removal distinct. Show verified Discord identity in promotion confirmation and bind the decision to the reviewed target, not its editable handle.
 - Attribute community nag-assist writes to a verified active Member and deduplicate by sender, target, and sleep cycle. Preserve authorized historical counts, existing reminders, rate limits, and Sleep Shield behavior.
 - **Exit and recovery.** Test signed-out, inactive, blocked, active, and staff reads across the old and new PWA. Test eligible and ineligible enrollment, outage, duplicates, deleted blocked profiles, similar display names, and an Owner-approved exception. Confirm a Moderator cannot lift a block by reactivating a Member. During recovery keep detailed data restricted and preserve recorded blocks.
+
+**Phase 3 cutover.** Apply [the Phase 3 migration](supabase/migrations/20261211_privilege_privacy_and_admission.sql) after Phases 1 and 2. Set server-side `DISCORD_COMMUNITY_GUILD_ID` to the community server ID before deploying. Review the linked profile inventory and any existing blocks before applying the migration. Profiles linked before cutover keep their admission. New and relinked profiles recheck guild membership on Discord sign-in unless the Owner approved an exception. Existing sessions expire under the Phase 2 policy. An Owner block deactivates a linked profile and revokes its sessions immediately. Lifting it restores admission eligibility, and a separate activation is required for an inactive profile. Recover with a release that preserves the roster restrictions, cookie-only claims, and durable blocks.
 
 ### Phase 4 — Database hardening and production signoff
 
