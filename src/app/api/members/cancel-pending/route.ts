@@ -9,7 +9,7 @@ import {
 } from '@/lib/db';
 import { sanitizeMember } from '@/lib/auth';
 import { isPendingScheduleSnapshot, pendingScheduleSnapshot } from '@/lib/pendingSchedule';
-import { authorizeProfileAction, cancelOwnSleepCheckIn, checkStaffSleepVersion, staffIdentity, staffWriteError } from '@/lib/moderation';
+import { authorizeProfileAction, cancelOwnSleepCheckIn, checkStaffSleepVersion, staffCorrectionReason, staffIdentity, staffWriteError } from '@/lib/moderation';
 import { calculateSleepStreak, checkCooldownPromotion, resolveActiveSleepCycleWindow } from '@/lib/sleepEngine';
 import { toValidLuxonZone } from '@/lib/timezone';
 import { DateTime } from 'luxon';
@@ -112,10 +112,12 @@ export async function POST(request: Request) {
     let updatedMember: Member;
     if (staff) {
       const identity = staffIdentity(staff);
+      const reason = shouldCancelInBed ? staffCorrectionReason(body.reason) : null;
+      if (reason instanceof Response) return reason;
       const { data, error } = shouldCancelInBed
         ? await supabaseAdmin.rpc('moderate_cancel_pending_check_in', {
             ...identity, p_target_id: member.id, p_cycle: localDate,
-            p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_expected_pending: pending,
+            p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_expected_pending: pending, p_reason: reason,
           })
         : await supabaseAdmin.rpc('moderate_roster_member', {
             ...identity, p_target_id: member.id, p_action: 'cancel_cooldown',

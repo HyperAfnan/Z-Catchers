@@ -39,6 +39,7 @@ const discordAccounts = {
   'inactive-mod': '100000000000000013',
   owner: '100000000000000100',
   'recovered-owner': '100000000000000101',
+  'notice-target': '100000000000000190',
   ...novemberAccounts,
 };
 assert.equal(new Set(Object.values(discordAccounts)).size, Object.keys(discordAccounts).length,
@@ -275,6 +276,14 @@ sql(readFileSync('supabase/migrations/20261130_private_strike_history.sql', 'utf
 sql(readFileSync('supabase/migrations/20261208_privilege_schedule_safety.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8'));
+sql(readFileSync('supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql', 'utf8'));
+sql(readFileSync('supabase/migrations/20261213_privilege_staff_correction_audit.sql', 'utf8'));
+sql(readFileSync('supabase/migrations/20261214_privilege_push_rotation_cutover.sql', 'utf8'));
+for (const role of ['anon', 'authenticated']) {
+  assert.equal(sql(`SELECT has_table_privilege('${role}', 'public.members', 'SELECT'),
+    has_table_privilege('${role}', 'public.punishment_task_status', 'SELECT'),
+    has_function_privilege('${role}', 'public.bind_push_subscription(uuid,text,text,text,text,text,text,boolean,boolean,text)', 'EXECUTE')`), 'f|f|f');
+}
 assert.equal(sql("SELECT has_table_privilege('service_role', 'public.members', 'INSERT')"), 'f');
 assert.equal(cutoverQueue(), queuedBeforeCutover);
 assert.equal(sql("SELECT id, discord_id, is_active FROM public.members WHERE role = 'owner'"),
@@ -399,12 +408,14 @@ try {
     member_id: memberId(name), endpoint: relayOrigin + '/push/' + name,
     p256dh_key: createECDH('prime256v1').generateKeys().toString('base64url'),
     auth_key: randomBytes(16).toString('base64url'),
-    notify_personal: personal, notify_community: community,
+    notify_personal: personal, notify_community: community, rotation_digest: fixtureSecret(),
   }));
   const [regularSubscription] = subscriptions.filter(sub => sub.member_id === regularId);
+  const credential = fixtureSecret();
   await db.from('push_subscriptions').insert(subscriptions.filter(sub => sub.member_id !== regularId)).throwOnError();
   await post('/api/push/subscribe', regularCookie, {
     member_id: regularId,
+    rotation_credential: credential,
     notify_personal: regularSubscription.notify_personal,
     notify_community: regularSubscription.notify_community,
     subscription: {
@@ -631,7 +642,11 @@ try {
   const replacementMemberCookie = await signIn('inactive-member', memberToActivate, false, 'member');
   await post('/api/auth/logout', replacementMemberCookie, {});
   assert.equal((await sessionState(replacementMemberCookie)).authenticated, false);
-  assert.equal(sql("SELECT count(*) FROM public.moderation_actions WHERE target_id = '" + memberToActivate + "'"), '3');
+  const activationAudit = JSON.parse(sql(`SELECT jsonb_agg(jsonb_build_array(actor_discord_id,
+    details->'before'->'is_active', details->'after'->'is_active') ORDER BY id)
+    FROM public.moderation_actions WHERE target_id = '${memberToActivate}'`));
+  assert.deepEqual(activationAudit, [[discordAccounts['database-mod'], false, true],
+    [discordAccounts['database-mod'], true, false], [discordAccounts['database-mod'], false, true]]);
   console.log('Verified Moderator activation restrictions, audited status changes, admission blocks, and session revocation.');
 
   const previousBedtime = local.minus({ minutes: 16 }).toFormat('HH:mm');
@@ -699,7 +714,7 @@ try {
     endpoint,
     keys: { p256dh: regularSubscription.p256dh_key, auth: regularSubscription.auth_key },
   });
-  const legacyEndpoint = relayOrigin + '/push/legacy-rotation';
+  const repairedEndpoint = relayOrigin + '/push/repaired-binding';
   const replacementEndpoint = relayOrigin + '/push/credential-rotation';
   const rotation = (previous, next, credential) => ({
     background: true, old_endpoint: previous, subscription: pushPayload(next), rotation_credential: credential,
@@ -707,22 +722,22 @@ try {
   await post(subscribePath, newcomerCookie, {
     member_id: regularId, subscription: pushPayload(regularSubscription.endpoint),
   }, 403);
-  await post(subscribePath, '', rotation(regularSubscription.endpoint, legacyEndpoint));
-  const credential = fixtureSecret();
+  await post(subscribePath, '', rotation(regularSubscription.endpoint, repairedEndpoint), 401);
   const upgraded = await post(subscribePath, regularCookie, {
-    member_id: regularId, subscription: pushPayload(legacyEndpoint), rotation_credential: credential,
+    member_id: regularId, old_endpoint: regularSubscription.endpoint,
+    subscription: pushPayload(repairedEndpoint), rotation_credential: credential,
   });
   assert.equal(upgraded.notifyPersonal, regularSubscription.notify_personal);
   assert.equal(upgraded.notifyCommunity, regularSubscription.notify_community);
-  await post(subscribePath, '', rotation(legacyEndpoint, replacementEndpoint), 401);
-  const next = rotation(legacyEndpoint, replacementEndpoint, credential);
+  await post(subscribePath, '', rotation(repairedEndpoint, replacementEndpoint), 401);
+  const next = rotation(repairedEndpoint, replacementEndpoint, credential);
   await post(subscribePath, '', next);
   await post(subscribePath, '', next); // Lost response and exact retry.
   await post('/api/push/unsubscribe', regularCookie, {
-    member_id: regularId, endpoint: legacyEndpoint, rotation_credential: credential,
+    member_id: regularId, endpoint: repairedEndpoint, rotation_credential: credential,
   });
-  await post(subscribePath, '', rotation(legacyEndpoint, replacementEndpoint, credential), 401);
-  console.log('Verified legacy push upgrade, sessionless rotation, exact retry and credential revocation.');
+  await post(subscribePath, '', rotation(repairedEndpoint, replacementEndpoint, credential), 401);
+  console.log('Verified credentialless rotation denial, signed-in repair, sessionless rotation, exact retry and credential revocation.');
 
   console.log('Verified Discord onboarding and returning sessions, both moderator types, schedule cooldown and cancellation, check-in and undo, wake-up, Metastrikes, and push subscription and delivery.');
 
@@ -815,7 +830,14 @@ try {
   }
   console.log('Verified Owner and Moderator punishment access, the November-to-December rollover, and assignment and completion.');
   {
-    const correctionMember = raceMember('Dated Roster Correction');
+    const correctionMember = seedMember({
+      ...profile, discord_username: 'Dated Roster Correction', discord_id: discordAccounts['notice-target'],
+    }).id;
+    await db.from('push_subscriptions').insert(['notice-personal', 'notice-community'].map(name => ({
+      member_id: correctionMember, endpoint: relayOrigin + '/push/' + name,
+      p256dh_key: regularSubscription.p256dh_key, auth_key: regularSubscription.auth_key,
+      rotation_digest: fixtureSecret(), notify_personal: name === 'notice-personal', notify_community: true,
+    }))).throwOnError();
     const review = '/api/mod?view=strike_month&month=2026-11&member_id=' + correctionMember;
     assert.equal((await getTaskData(review, dbModCookie)).open_count, 0);
     assert.equal((await getTaskData(review, dbModCookie)).strikes_used, 0);
@@ -827,7 +849,14 @@ try {
       member_id: correctionMember, action: 'add_strike', cycle_date: '2026-11-10',
       reason: 'Verified disposable fixture', request_id: randomUUID(),
     };
-    await post('/api/mod', dbModCookie, correction, 200, reviewOrigin);
+    const firstCorrection = await post('/api/mod', dbModCookie, correction, 200, reviewOrigin);
+    await waitFor(() => pushes.includes('notice-personal'), 10_000,
+      () => 'The target’s personal device did not receive the correction notice');
+    assert.deepEqual(await post('/api/mod', dbModCookie, correction, 200, reviewOrigin), firstCorrection);
+    assert.equal(sql(`SELECT count(*) FROM public.notification_logs WHERE member_id = '${correctionMember}'
+      AND notification_type = 'STAFF_STRIKE_CORRECTION:${firstCorrection.correction_id}'`), '1');
+    assert.equal(pushes.filter(endpoint => endpoint === 'notice-personal').length, 1);
+    assert.equal(pushes.includes('notice-community'), false);
     await post('/api/mod', dbModCookie, { ...correction, cycle_date: '2026-11-11', request_id: randomUUID() }, 200, reviewOrigin);
     const moderatorId = sql(`SELECT id FROM public.members WHERE discord_id = '${discordAccounts['database-mod']}'`);
     const requestId = randomUUID();
@@ -941,7 +970,7 @@ try {
   await post('/api/mod', '', { ...promote, mod_passcode: retiredPasscode }, 401, origin);
   await post('/api/mod', ownerCookie, promote, 403, { Origin: 'https://cross-origin.example' });
   await post('/api/mod', ownerCookie, accountStatus(owner.id, false), 403, origin);
-  await post('/api/mod', ownerCookie, { action: 'delete_member', member_id: owner.id }, 403, origin);
+  await post('/api/mod', ownerCookie, { action: 'delete_member', member_id: owner.id, reason: 'Protected account fixture' }, 403, origin);
   const ownerSchedule = await post('/api/members/update-schedule', ownerCookie, {
     member_id: owner.id, bedtime_local: owner.bedtime_local.slice(0, 5) === '21:30' ? '21:40' : '21:30',
   });

@@ -43,6 +43,8 @@ assert.ok(schema.includes(scheduleMigration));
 await db.exec(scheduleMigration);
 await db.exec(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261213_privilege_staff_correction_audit.sql', 'utf8'));
 assert.equal((await db.query("SELECT actor FROM public.strike_moderator_corrections WHERE reason = 'Historical correction'")).rows[0].actor,
   'master_mod');
 assert.equal((await db.query("SELECT to_regprocedure('public.reserve_moderator_passcode_attempt(text,timestamptz)') AS fn")).rows[0].fn, null);
@@ -79,7 +81,7 @@ const parameters = {
   read_member_session: ['p_token_digest', 'p_idle_seconds', 'p_touch'],
   set_moderator_with_session: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds',
     'p_target_id', 'p_expected_role', 'p_new_role', 'p_expected_discord_id', 'p_expected_access_version'],
-  delete_member_with_session: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds', 'p_target_id'],
+  delete_member_with_session: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds', 'p_target_id', 'p_reason'],
   set_member_active: ['p_actor_id', 'p_actor_discord_id', 'p_session_digest', 'p_recent_seconds', 'p_target_id',
     'p_expected_active', 'p_expected_access_version', 'p_active'],
   moderate_roster_member: ['p_actor_id', 'p_actor_discord_id', 'p_target_id', 'p_action',
@@ -89,12 +91,12 @@ const parameters = {
   cancel_own_sleep_check_in: ['p_member_id', 'p_discord_id', 'p_cycle', 'p_clear_pending', 'p_expected_updated_at'],
   cancel_own_pending_schedule: ['p_member_id', 'p_discord_id', 'p_expected_pending', 'p_cycle', 'p_expected_updated_at'],
   moderate_cancel_pending_check_in: ['p_actor_id', 'p_actor_discord_id', 'p_target_id', 'p_cycle',
-    'p_now', 'p_expected_updated_at', 'p_expected_pending'],
+    'p_now', 'p_expected_updated_at', 'p_expected_pending', 'p_reason'],
   queue_own_schedule: ['p_member_id', 'p_discord_id', 'p_expected_updated_at', 'p_updates',
     'p_expected_revision', 'p_expected_pending', 'p_reviewed_due'],
   read_member_strike_projection: ['p_member_id', 'p_now'],
   refresh_member_strike_projection: ['p_member_id', 'p_now'],
-  moderate_strike_counts: ['p_actor_id', 'p_actor_discord_id', 'p_member_id', 'p_strikes', 'p_passes', 'p_relative'],
+  moderate_strike_counts: ['p_actor_id', 'p_actor_discord_id', 'p_member_id', 'p_strikes', 'p_passes', 'p_relative', 'p_reason'],
   moderate_nightly_strike: ['p_actor_id', 'p_actor_discord_id', 'p_member_id', 'p_cycle', 'p_month',
     'p_previous_type', 'p_type', 'p_reason', 'p_now', 'p_month_start', 'p_strike_cutoff', 'p_replacement_until',
     'p_schedule_revision'],
@@ -196,7 +198,7 @@ try {
   await expect(modRoute, 403, modSession, { ...edit, member_id: mod.id });
   await expect(modRoute, 200, ownerSession, { ...edit, member_id: owner.id, discord_username: 'Owner' });
   await expect(modRoute, 403, modSession, { action: 'toggle_active', member_id: member.id, is_active: false });
-  await expect(modRoute, 403, ownerSession, { action: 'delete_member', member_id: owner.id });
+  await expect(modRoute, 403, ownerSession, { action: 'delete_member', member_id: owner.id, reason: 'Protected account fixture' });
   await expect(webhook, 401, null, undefined, { 'x-mod-passcode': retired });
   await expect(webhook, 403, modSession);
   await expect(webhookPost, 403, modSession, { action: 'test' });
@@ -236,6 +238,7 @@ try {
   await expect(inBed, 409, ownerSession, { memberId: owner.id, action: 'cancel', staff_action: true, expected_updated_at: ownerSchedule.updated_at });
   await expect(inBed, 200, ownerSession, {
     memberId: owner.id, action: 'cancel', staff_action: true, expected_updated_at: ownerBeforeSleep.updated_at,
+    reason: 'Corrected my check-in',
   });
   assert.equal((await db.query(`SELECT count(*)::integer AS count FROM public.moderation_actions
     WHERE actor_id = $1 AND target_id = $1 AND action IN ('approve_cooldown', 'edit_schedule', 'cancel_checkin')`,
@@ -306,8 +309,10 @@ try {
   const sleepTestNow = DateTime.fromISO('2026-11-24T23:40Z').toMillis();
   Settings.now = () => sleepTestNow;
   const staffSleep = async (handler, body, status = 200) => expect(handler, status, modSession, {
-    memberId: member.id, expected_updated_at: (await getMember(member.id)).updated_at.toISOString(), ...body,
+    memberId: member.id, expected_updated_at: (await getMember(member.id)).updated_at.toISOString(),
+    reason: 'Checked the sleep record', ...body,
   });
+  await staffSleep(inBed, { action: 'check_in', reason: '   ' }, 400);
   const checkIn = await staffSleep(inBed, { action: 'check_in' });
   assert.equal(checkIn.is_in_bed, true);
   const { rows: [sleep] } = await db.query('SELECT * FROM public.sleep_logs WHERE member_id = $1', [member.id]);
@@ -371,7 +376,8 @@ try {
 
   const pass = await expect(metastrike, 200, modSession, { member_id: member.id, reason: 'Verified absence' });
   assert.equal(pass.log.record_type, 'metastrike');
-  const clear = { action: 'clear_strike_log', member_id: member.id, sleep_cycle_date: pass.sleep_cycle_date };
+  const clear = { action: 'clear_strike_log', member_id: member.id, sleep_cycle_date: pass.sleep_cycle_date,
+    reason: 'Verified the pass reversal' };
   await expect(modRoute, 403, modSession, clear);
   await expect(modRoute, 200, ownerSession, clear);
   assert.equal((await db.query("SELECT count(*)::int AS count FROM public.nightly_strike_logs WHERE target_member_id = $1",
@@ -597,7 +603,7 @@ try {
   await expect(modRoute, 409, ownerSession, { action: 'adjust_strikes', member_id: member.id, strike_delta: -1 });
   await expect(modRoute, 409, ownerSession, { ...clear, sleep_cycle_date: '2026-11-04' });
   assert.equal((await expect(modRoute, 200, ownerSession, {
-    action: 'adjust_passes', member_id: member.id, metastrike_delta: 1,
+    action: 'adjust_passes', member_id: member.id, metastrike_delta: 1, reason: 'Reviewed the pass balance',
   })).metastrikes_used, 1);
 
   const { rows: [task] } = await db.query('SELECT id, status FROM public.punishments WHERE member_id = $1', [member.id]);
@@ -671,8 +677,16 @@ try {
     { actor_id: mod.id, target_id: member.id, action: 'log_wake' },
     { actor_id: mod.id, target_id: member.id, action: 'check_in' },
     { actor_id: mod.id, target_id: member.id, action: 'check_in' },
+    { actor_id: owner.id, target_id: member.id, action: 'clear_metastrike' },
+    { actor_id: owner.id, target_id: member.id, action: 'adjust_passes' },
     { actor_id: candidate.id, target_id: member.id, action: 'approve_cooldown' },
   ]);
+  const sleepAudit = (await db.query(`SELECT actor_discord_id, reason, details FROM public.moderation_actions
+    WHERE target_id = $1 AND action = 'check_in' ORDER BY id LIMIT 1`, [member.id])).rows[0];
+  assert.equal(sleepAudit.actor_discord_id, mod.discord_id);
+  assert.equal(sleepAudit.reason, 'Checked the sleep record');
+  assert.equal(sleepAudit.details.before.checked_in_at, null);
+  assert.ok(sleepAudit.details.after.checked_in_at);
   const due = JSON.parse(JSON.stringify((await db.query(`UPDATE public.members
     SET pending_bedtime_local = '01:20', pending_timezone = 'Asia/Kolkata',
         pending_effective_at = clock_timestamp() - interval '1 minute'

@@ -31,6 +31,13 @@ export async function authorizeProfileAction(request: Request, target: Member, e
   return auth.actor;
 }
 
+export function staffCorrectionReason(value: unknown) {
+  const reason = typeof value === 'string' ? value.trim() : '';
+  return reason && Array.from(reason).length <= 500
+    ? reason
+    : NextResponse.json({ error: 'Enter a reason of 1–500 characters.' }, { status: 400 });
+}
+
 export function checkStaffSleepVersion(member: Member, reviewedVersion: unknown): Response | null {
   if (typeof reviewedVersion !== 'string' || reviewedVersion !== member.updated_at) {
     return NextResponse.json({ error: 'The sleep record changed. Refresh and review it again.' }, { status: 409 });

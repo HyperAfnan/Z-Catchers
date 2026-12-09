@@ -6,7 +6,8 @@ import {
   getMemberByIdSafe,
 } from '@/lib/db';
 import { canModerateTarget, isSameOriginMutation, sanitizeMember, verifyModeratorSession, recentSignInSeconds, requireRecentStaffSignIn, type StaffActor } from '@/lib/auth';
-import { staffIdentity, staffWriteError } from '@/lib/moderation';
+import { staffCorrectionReason, staffIdentity, staffWriteError } from '@/lib/moderation';
+import { scheduleStrikeCorrectionNotice } from '@/lib/staffCorrectionNotice';
 import { isPendingScheduleSnapshot, pendingScheduleSnapshot } from '@/lib/pendingSchedule';
 import { DEMO_SEED_FINGERPRINTS, isDemoSeedMember } from '@/lib/demoSeed';
 import { checkCooldownPromotion, getSleepCycleDate } from '@/lib/sleepEngine';
@@ -238,6 +239,9 @@ export async function POST(request: Request) {
         p_reason: reason.trim(),
         p_request_id: request_id,
       });
+      if (!error && data?.success && data.correction_id && actor.id !== member_id) {
+        scheduleStrikeCorrectionNotice(member_id, data.correction_id, cycle_date);
+      }
       return punishmentRpcResponse('moderator write', data, error);
     }
 
@@ -550,8 +554,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Missing member_id.' }, { status: 400 });
       }
 
+      const reason = staffCorrectionReason(body.reason);
+      if (reason instanceof Response) return reason;
       const { error } = await supabaseAdmin.rpc('delete_member_with_session', {
-        ...identity, p_session_digest: actor.sessionDigest, p_recent_seconds: recentSignInSeconds(), p_target_id: member_id,
+        ...identity, p_session_digest: actor.sessionDigest, p_recent_seconds: recentSignInSeconds(), p_target_id: member_id, p_reason: reason,
       });
       if (error) return staffWriteError(error);
 
@@ -563,6 +569,8 @@ export async function POST(request: Request) {
 
     // 9. Purge Demo Seed Members ('Aoi', 'SarahK', 'Marcus', 'Arjun')
     if (action === 'purge_seed_members') {
+      const reason = staffCorrectionReason(body.reason);
+      if (reason instanceof Response) return reason;
       const seedNames = DEMO_SEED_FINGERPRINTS.map((s) => s.discord_username);
 
       // Match demo profiles specifically by name, handle, and dummy demo journal URL to protect real users
@@ -586,7 +594,7 @@ export async function POST(request: Request) {
 
       const { data: deleted, error: purgeErr } = await supabaseAdmin.rpc('purge_moderation_demo_members', {
         ...identity,
-        p_profiles: verifiedDemoProfiles,
+        p_profiles: verifiedDemoProfiles, p_reason: reason,
       });
       if (purgeErr) return staffWriteError(purgeErr);
 
@@ -614,7 +622,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Enter a valid Metastrike balance adjustment.' }, { status: 400 });
       }
 
-      const result = await modAdjustPasses(member_id, passes, relative, actor);
+      const reason = staffCorrectionReason(body.reason);
+      if (reason instanceof Response) return reason;
+      const result = await modAdjustPasses(member_id, passes, relative, actor, reason);
       if (!result.success) {
         return NextResponse.json({ error: result.error }, { status: result.status ?? 400 });
       }
@@ -650,7 +660,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Enter a valid sleep cycle date.' }, { status: 400 });
       }
 
-      const result = await modClearMetastrikeLog(member_id, cycleDate, actor);
+      const reason = staffCorrectionReason(body.reason);
+      if (reason instanceof Response) return reason;
+      const result = await modClearMetastrikeLog(member_id, cycleDate, actor, reason);
       if (!result.success) {
         return NextResponse.json({ error: result.error }, { status: result.status ?? 400 });
       }

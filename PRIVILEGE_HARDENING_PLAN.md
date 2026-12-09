@@ -1,6 +1,6 @@
 # Privilege and accountability hardening plan
 
-**Status** Phases 0–2 are merged into dev. Phase 3 is implemented on its feature branch. The December 8 audit used production main at **9795e26** ([PR #143][release]). Verify the app release and database migration state before production changes.
+**Status** Phases 0–3 are merged into dev. The Phase 4 implementation is in [PR #148](https://github.com/KrishJdev/Z-Catchers/pull/148). Production signoff follows the separate dev-to-main release. The December 8 audit used production main at **9795e26** ([PR #143][release]). Verify the app release and database migration state before production changes.
 
 [Production privilege audit](HANDOFF.md#december-8--production-privilege-audit) · [Feature branch workflow](PUNISHMENTS_IMPLEMENTATION_PLAN.md#feature-branch-workflow) · [Production release checklist](PUNISHMENTS_RELEASE_CHECKLIST.md)
 
@@ -78,6 +78,8 @@ Account activation and admission blocks are separate. A Moderator can reverse an
 - Recheck the inventory before removing credentialless legacy push rotation. The audit found zero active legacy bindings. Preserve signed-in repair, device-scoped background rotation, and exact retries. Validate subscribe, unsubscribe, installed-PWA restart, notification taps, and journal links with isolated delivery before production.
 - **Production exit.** Use the [Phase 1 release checks](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-1) to match the app release and database migrations, verify sign-in and scheduler health, and check the Owner's existing task.
 - **Recovery and handoff.** Pause the affected rollout step on an unexpected privilege or ledger change. Restore only a known safe app path or minimal database grant, and preserve role, task, request, session revocation, and block history. Record production evidence and next actions in [HANDOFF.md](HANDOFF.md). Update [PROJECT_SPEC.md](PROJECT_SPEC.md), [BACKEND_TZ_PWA_SPEC.md](BACKEND_TZ_PWA_SPEC.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), and the rollout checklists as behavior ships.
+
+**Phase 4 cutover.** Apply [database grants and roster audit](supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql), [staff correction audit](supabase/migrations/20261213_privilege_staff_correction_audit.sql), and [push rotation cutover](supabase/migrations/20261214_privilege_push_rotation_cutover.sql) in that order after Phase 3. App tables, views, sequences, and RPC overloads in `public` use the server database role. The migration retains explicit server grants and tightens the defaults for objects created by the migration role. The audit includes verified actors and the affected state for roster, activation, and sleep changes. Sensitive corrections record a reason. Dated strike corrections can send a private notice after the write commits. The push migration repeats the active legacy binding count under a write lock before retiring credentialless rotation. The [Phase 4 checklist](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-4) covers the legacy push inventory and production verification.
 
 ### Test suites to extend
 

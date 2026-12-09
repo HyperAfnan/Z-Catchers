@@ -11,7 +11,7 @@ import {
   isTestMemberFixture,
 } from '@/lib/db';
 import { DateTime } from 'luxon';
-import { authorizeProfileAction, cancelOwnSleepCheckIn, checkStaffSleepVersion, staffIdentity, staffWriteError } from '@/lib/moderation';
+import { authorizeProfileAction, cancelOwnSleepCheckIn, checkStaffSleepVersion, staffCorrectionReason, staffIdentity, staffWriteError } from '@/lib/moderation';
 import {
   calculateSleepStreak,
   checkCooldownPromotion,
@@ -142,6 +142,8 @@ export async function POST(request: Request) {
     }
 
     if (staff) {
+      const reason = staffCorrectionReason(body.reason);
+      if (reason instanceof Response) return reason;
       if (!['cancel', 'wake_up', 'check_in'].includes(action)) {
         return NextResponse.json({ error: 'Unknown check-in action.' }, { status: 400 });
       }
@@ -165,7 +167,7 @@ export async function POST(request: Request) {
       const { data, error } = await supabaseAdmin.rpc('moderate_sleep', {
         ...staffIdentity(staff), p_target_id: member.id,
         p_action: action === 'cancel' ? 'cancel_checkin' : action,
-        p_cycle: localDate, p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_entry: entry,
+        p_cycle: localDate, p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_entry: { ...entry, staff_reason: reason },
       });
       if (error || !data) return staffWriteError(error);
       if (data.sleep_log) setInMemorySleepLog(data.sleep_log);
