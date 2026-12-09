@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated** 2026-12-09T13:58:31+05:30
-> **Active working branch** `codex/privilege-2-sessions-and-activation` at implementation commit `b4d8ce0`, based on `origin/dev` at `76ec022`.
-> **Verification** Node.js 22.23.5 passed npx tsc --noEmit --incremental false, npm run build, and all 59 npm run test:unit suites. The Edge fixture checks passed at 1440 px and 390 px. The hosted integration result is tracked on the pull request.
+> **Last Updated** 2026-12-09T20:04:41+05:30
+> **Active working branch** `codex/privilege-3-privacy-and-admission` at implementation commit `6b772cd`, based on `origin/dev` at `e039882`.
+> **Verification** Node.js 22.23.5 passed `npx tsc --noEmit --incremental false` and `npm run build`. Edge fixtures passed at 390 px and 1440 px, including the offline shell. `npm run test:unit` passed all 59 suites. Hosted checks are tracked on the draft pull request.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -14,6 +14,23 @@
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
 ---
+
+
+## December 9 — Privilege hardening Phase 3
+
+- [PR #146](https://github.com/KrishJdev/Z-Catchers/pull/146) merged Phase 2 into `dev` at `e039882`. Phase 3 branched from that merge.
+- The roster and individual sleep calendars require a current linked session. Shared views keep the active schedule, day status, and Discord journal handoff. Pending schedules, exact check-in and wake times, and punishment details stay within their authorized views. The app removes older persisted rosters and clears private state on account changes and access loss.
+- Discord onboarding checks the configured community guild or an Owner exception for the Discord ID. Existing linked profiles retain admission at cutover. New and relinked profiles recheck at sign-in. Blocks deactivate linked profiles, revoke sessions, and survive profile deletion. Staff confirm promotion against the reviewed Discord ID and access version. Nag assists use the verified session and recipient's sleep cycle and keep historical counts.
+- **Created** `src/components/CommunityAdmissionControls.tsx`, `src/lib/communityAdmission.ts`, and `supabase/migrations/20261211_privilege_privacy_and_admission.sql`.
+- **Updated application** `public/sw.js`, `src/app/api/auth/claim-profile/route.ts`, `src/app/api/auth/discord/callback/route.ts`, `src/app/api/auth/discord/route.ts`, `src/app/api/members/nag-assist/route.ts`, `src/app/api/members/route.ts`, `src/app/api/members/sleep-history/route.ts`, `src/app/api/mod/route.ts`, `src/app/join/page.tsx`, `src/app/page.tsx`, `src/components/MemberCard.tsx`, `src/components/ModDrawer.tsx`, `src/components/RosterRoleAction.tsx`, `src/components/SleepCalendarModal.tsx`, `src/lib/auth.ts`, `src/lib/db.ts`, `src/lib/pushClient.ts`, `src/lib/rosterPrivacy.ts`, and `src/lib/sleepEngine.ts`.
+- **Updated checks and fixtures** `scripts/fixtures/discord-oauth-smoke.mjs`, `scripts/test-discord-deep-links.mjs`, `scripts/test-discord-journal-handoff.mjs`, `scripts/test-dispatch-recovery.mjs`, `scripts/test-dispatcher-ci.mjs`, `scripts/test-login-and-auth.mjs`, `scripts/test-moderation-drawer.mjs`, `scripts/test-moderation-live-roles.mjs`, `scripts/test-moderation-owner-and-roles.mjs`, `scripts/test-phase1-pwa-push.mjs`, `scripts/test-phase35-pwa-phone-robustness.mjs`, `scripts/test-private-strike-history.mjs`, and `scripts/test-sleep-history-and-wakeup.mjs`.
+- **Updated rollout references** `.env.example`, `supabase/schema.sql`, `BACKEND_TZ_PWA_SPEC.md`, `DESIGN_SYSTEM.md`, `PRIVILEGE_HARDENING_PLAN.md`, `PROJECT_SPEC.md`, and `HANDOFF.md`.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Phase 3 privacy and community admission | DONE | Review the Phase 3 draft PR into `dev` and its hosted CI and isolated dispatcher checks. |
+| Phase 3 production release | TODO | Review the linked account and block inventory with the Owner. Apply the ordered migration chain through `20261211_privilege_privacy_and_admission.sql` and set `DISCORD_COMMUNITY_GUILD_ID` before a separately authorized release. Verify real Discord eligibility and the installed PWA. |
+| Phase 4 database hardening and production signoff | TODO | After Phase 3 merges, branch from the latest `origin/dev` and start the grants and audit review in the Phase 4 section of the plan. |
 
 ## December 9 — Privilege hardening Phase 2
 
@@ -29,9 +46,8 @@
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | Phase 1 integration | DONE | PR #145 merged to dev at 76ec022. |
-| Phase 2 sessions and account activation | DONE | Verify the draft PR checks against the existing project CI. |
+| Phase 2 sessions and account activation | DONE | PR #146 merged to dev at e039882. |
 | Phase 2 production release | TODO | Apply pending Phase 1 migrations followed by 20261210_privilege_sessions_and_activation.sql. Deploy the new app, then verify fresh Discord sign-in, logout, staff activation, and push repair on the installed PWA. |
-| Phase 3 privacy and admission | TODO | After Phase 2 merges into dev, branch from the updated origin/dev. Start with the signed-out landing, active viewer and target access rules, and admission handling with the existing Discord-keyed block store. |
 
 ## December 9 — Privilege hardening Phase 1
 
@@ -3549,6 +3565,8 @@ d:\Projects\Z Catchers\
 ---
 
 ## 7. Immediate Next Steps (For the Next Agent / Session)
+
+**Privilege hardening.** After the Phase 3 draft PR merges to `dev`, start the [Phase 4 grants, audit and release work](PRIVILEGE_HARDENING_PLAN.md#phase-4--database-hardening-and-production-signoff) on `codex/privilege-4-hardening-and-release`. Use the Phase 3 cutover instructions for any separately authorized production release.
 
 After Phase 2 merges into `dev`, start the [Phase 3 moderator drawer](UI_UX_IMPLEMENTATION_PLAN.md#phase-3---moderator-drawer) on `codex/ui-3-moderator-drawer`. Update `ModDrawer.tsx`, `ModeratorStrikeReview.tsx`, and `RosterRoleAction.tsx` for a searchable roster, member details, and clearer approvals. Check the existing Owner and Moderator target permissions, dated strike corrections, and accessibility when returning to the list.
 
