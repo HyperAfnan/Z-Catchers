@@ -3,12 +3,11 @@ import {
   supabaseAdmin,
   Member,
   type ModerationRosterMember,
-  updateMemberSafe,
   getMemberByIdSafe,
 } from '@/lib/db';
 import { canModerateTarget, isSameOriginMutation, sanitizeMember, verifyModeratorSession, getRequestSession } from '@/lib/auth';
 import { staffIdentity, staffWriteError } from '@/lib/moderation';
-import { pendingScheduleSnapshot } from '@/lib/pendingSchedule';
+import { isPendingScheduleSnapshot, pendingScheduleSnapshot } from '@/lib/pendingSchedule';
 import { DEMO_SEED_FINGERPRINTS, isDemoSeedMember } from '@/lib/demoSeed';
 import { checkCooldownPromotion, getSleepCycleDate } from '@/lib/sleepEngine';
 import { isValidTimezone, DAY_KEYS, type DayKey, type WeeklySchedule } from '@/lib/timezone';
@@ -98,34 +97,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Run self-healing promotion check on all members
+    const now = DateTime.utc();
     const processedMembers: ModerationRosterMember[] = [];
     for (const member of (members as Member[]) || []) {
-      const { promoted, activeMember } = checkCooldownPromotion(member);
-      let rosterMember = member;
-      if (promoted) {
-        const { data: saved } = await updateMemberSafe(member.id, {
-          bedtime_local: activeMember.bedtime_local,
-          wake_time_local: activeMember.wake_time_local,
-          timezone: activeMember.timezone,
-          weekend_bedtime_local: activeMember.weekend_bedtime_local || null,
-          weekend_wake_time_local: activeMember.weekend_wake_time_local || null,
-          weekly_schedule: activeMember.weekly_schedule || member.weekly_schedule || null,
-          pending_bedtime_local: null,
-          pending_wake_time_local: null,
-          pending_timezone: null,
-          pending_weekend_bedtime_local: null,
-          pending_weekend_wake_time_local: null,
-          pending_weekly_schedule: null,
-          pending_effective_at: null,
-          updated_at: DateTime.utc().toISO() as string,
-        }, { conditions: { updated_at: member.updated_at, pending_effective_at: member.pending_effective_at } });
-        if (saved) rosterMember = saved;
-      }
-      const hydrated = rosterMember;
+      const hydrated = member.is_active ? checkCooldownPromotion(member, now).activeMember : member;
       let strikeCounts;
       try {
-        strikeCounts = await resolveMemberStrikeCounts(hydrated);
+        strikeCounts = await resolveMemberStrikeCounts(hydrated, now, { readOnly: true });
       } catch (error) {
         console.error(`[mod] Could not resolve strike counts for ${hydrated.id}:`, error);
       }
@@ -228,9 +206,8 @@ export async function POST(request: Request) {
 
     if (action === 'approve_cooldown' || action === 'cancel_cooldown') {
       const { member_id, expected_pending } = body;
-      if (!member_id || (action === 'approve_cooldown' &&
-          (!expected_pending || typeof expected_pending.pending_effective_at !== 'string' ||
-           !DateTime.fromISO(expected_pending.pending_effective_at).isValid))) {
+      if (typeof member_id !== 'string' || !UUID_PATTERN.test(member_id) ||
+          !isPendingScheduleSnapshot(expected_pending) || !expected_pending.pending_effective_at) {
         return NextResponse.json({ error: 'Provide the member and the pending schedule you reviewed.' }, { status: 400 });
       }
 
@@ -238,7 +215,7 @@ export async function POST(request: Request) {
         ...identity,
         p_target_id: member_id,
         p_action: action,
-        p_expected_pending: expected_pending ? pendingScheduleSnapshot(expected_pending) : null,
+        p_expected_pending: pendingScheduleSnapshot(expected_pending),
       });
       if (error || !data) return staffWriteError(error);
 
@@ -280,7 +257,7 @@ export async function POST(request: Request) {
       if (fetchErr || !existing) {
         return NextResponse.json({ error: 'Member not found' }, { status: 404 });
       }
-      if (!canModerateTarget(actor, existing)) {
+      if (!canModerateTarget(actor, existing, { allowOwnerSelf: true })) {
         return NextResponse.json({ error: 'You cannot manage this profile.' }, { status: 403 });
       }
 

@@ -186,7 +186,7 @@ await withDatabase(liveSchema, async db => {
     for (const target of [inactive, unlinked]) await expect(post(ownerCookie, { ...promote, member_id: target.id }), 409);
     await expect(post(ownerCookie, { action: 'edit_member', member_id: member.id, role: 'owner' }), 400);
     await expect(post(ownerCookie, { action: 'edit_member', member_id: member.id, is_moderator: true }), 400);
-    await expect(post(ownerCookie, { action: 'edit_member', member_id: owner.id, discord_username: 'Changed' }), 403);
+    await expect(post(ownerCookie, { action: 'edit_member', member_id: owner.id, role: 'member' }), 400);
 
     const existingMemberSession = new Request(origin, { headers: { Cookie: session(member) } });
     assert.equal((await verifyModeratorSession(existingMemberSession)).authorized, false);

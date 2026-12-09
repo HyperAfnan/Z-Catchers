@@ -41,12 +41,16 @@ let nextId = 0;
 let claimNag;
 let applyStrike;
 let cycleTotal = null;
+let promoteSchedule;
+let readProjection = id => refreshProjection(id);
 let refreshProjection = id => ({ data: null, error: { message: 'Unexpected refresh for ' + id } });
 supabaseAdmin.rpc = async (name, params) => {
   if (name === 'reconcile_checking_metastrikes') return { data: null, error: null };
   if (name === 'claim_manual_nag') return claimNag(params);
   if (name === 'apply_nightly_strike') return applyStrike(params);
   if (name === 'refresh_member_strike_projection') return refreshProjection(params.p_member_id);
+  if (name === 'read_member_strike_projection') return readProjection(params.p_member_id);
+  if (name === 'promote_due_schedule') return promoteSchedule(params);
   if (name === 'get_strike_cycle_total') return { data: cycleTotal, error: null };
   const lease = tables.cron_locks.find(row => row.lock_key === params.p_key);
   if (name === 'renew_cron_lease') {
@@ -319,6 +323,26 @@ assert.equal((await wakeNag()).status, 200);
 tables.sleep_logs.length = 0;
 assert.equal((await (await wakeNag()).json()).shieldActive, true);
 
+// A change across the date line must preserve a check-in filed under the old timezone.
+Settings.now = () => Date.parse('2026-12-09T08:00Z');
+const shiftedSleeper = { ...sleeper, timezone: 'Pacific/Honolulu', bedtime_local: '23:00',
+  last_notified_stage: 'IN_BED_EARLY', last_notified_cycle_date: '2026-12-08', last_wake_cycle_date: null,
+  pending_timezone: 'Pacific/Kiritimati', pending_effective_at: '2026-12-09T07:30Z' };
+const sleeperIndex = tables.members.indexOf(sleeper);
+tables.members[sleeperIndex] = shiftedSleeper;
+tables.sleep_logs.push({ member_id: sleeper.id, cycle_date: '2026-12-08', in_bed_at: '2026-12-09T07:00Z' });
+const claimsBeforeTimezoneChange = manualClaimCalls;
+assert.equal((await (await manual()).json()).shieldActive, true);
+// Once promotion persists, the original cycle can still be found via its receipt.
+Object.assign(shiftedSleeper, { timezone: 'Pacific/Kiritimati', pending_effective_at: null });
+tables.sleep_logs.length = 0;
+tables.notification_logs.push({ member_id: sleeper.id, local_date: '2026-12-08',
+  notification_type: 'IN_BED_EARLY', dispatched_at: '2026-12-09T07:00Z' });
+assert.equal((await (await manual()).json()).shieldActive, true);
+assert.equal(manualClaimCalls, claimsBeforeTimezoneChange);
+tables.notification_logs.pop();
+tables.members[sleeperIndex] = sleeper;
+
 // Friday's weekly schedule ends after midnight in Kolkata. The sender is in Los Angeles.
 const priorSleeper = { ...sleeper };
 const priorSubscriptions = tables.push_subscriptions;
@@ -464,11 +488,13 @@ tables.push_subscriptions = [...tables.push_subscriptions.slice(0, 1),
   ...['failed', 'concurrent'].map(id => ({
     ...tables.push_subscriptions[0], id, endpoint: id, member_id: id, notify_community: false,
   }))];
-memberUpdate = (member, updates) => {
-  if (!('pending_effective_at' in updates)) return;
+promoteSchedule = params => {
+  const member = tables.members.find(row => row.id === params.p_member_id);
+  assert.equal(params.p_expected_pending.pending_effective_at, member.pending_effective_at);
+  assert.equal(params.p_expected_pending.pending_bedtime_local, '23:00');
   if (member.id === 'failed') return { data: null, error: { message: 'write failed' } };
   Object.assign(member, { bedtime_local: '23:10', pending_bedtime_local: null, pending_effective_at: null });
-  return { data: [], error: null };
+  return { data: null, error: null };
 };
 const promotionSends = [];
 webpush.sendNotification = async sub => {
@@ -689,7 +715,8 @@ assert.deepEqual(bedtimeStage().metadata.delivered_sub_ids, ['replacement-receip
 
 // Roster loading and alert resumption both isolate a failed monthly rollover.
 const badRollover = { ...primary, strike_cycle_month: '2026-11' };
-const goodRollover = { ...otherWindDown, strike_cycle_month: '2026-12' };
+const goodRollover = { ...otherWindDown, strike_cycle_month: '2026-12',
+  pending_bedtime_local: '23:55', pending_effective_at: '2026-12-01T23:00Z' };
 const staffProfile = { ...goodRollover, role: 'moderator', discord_id: '234567895678' };
 tables.members = [badRollover, staffProfile];
 tables.notification_logs = tables.members.map(member => ({
@@ -713,6 +740,8 @@ assert.equal(rosterMembers[0].strike_counts_unavailable, true);
 assert.equal(rosterMembers[0].strikes_used, undefined);
 assert.equal(rosterMembers[0].metastrikes_count, undefined);
 assert.equal(rosterMembers[1].strike_counts_unavailable, false);
+assert.equal(rosterMembers[1].bedtime_local, '23:55');
+assert.equal(staffProfile.pending_effective_at, '2026-12-01T23:00Z');
 const modRoster = await getModRoster(new Request('http://localhost/api/mod', {
   headers: { Cookie: 'zcatchers_session=' + createSessionToken({ memberId: staffProfile.id, discordId: staffProfile.discord_id }) },
 }));
@@ -721,6 +750,9 @@ const modMembers = (await modRoster.json()).members;
 assert.equal(modMembers.length, 2);
 assert.equal(modMembers.find(member => member.id === primary.id).strike_counts_unavailable, true);
 assert.equal(modMembers.find(member => member.id === primary.id).strikes_count, undefined);
+assert.equal(modMembers.find(member => member.id === staffProfile.id).bedtime_local, '23:55');
+assert.equal(staffProfile.pending_effective_at, '2026-12-01T23:00Z');
+staffProfile.pending_effective_at = null;
 webpush.sendNotification = async () => ({ statusCode: 201 });
 const resumed = await executeNotificationDispatcher({ testNowUtc: DateTime.fromISO('2026-12-01T23:15Z') });
 assert.match(resumed.details.errors[0], /AUTO_BEDTIME_STRIKE for sleeper.*rollover failed/);

@@ -8,7 +8,7 @@ import {
   hasDatabaseModeratorRole,
 } from '@/lib/auth';
 import { DateTime } from 'luxon';
-import { getSleepCycleDate, toValidLuxonZone } from '@/lib/sleepEngine';
+import { checkCooldownPromotion, getSleepCycleDate, toValidLuxonZone } from '@/lib/sleepEngine';
 
 /**
  * GET: Retrieve the authenticated session member's profile and perform rolling session renewal.
@@ -40,7 +40,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ authenticated: false, member: null }, { status: 200 });
     }
 
-    const currentMember = memberData as Member;
+    const nowUtc = DateTime.utc();
+    const currentMember = checkCooldownPromotion(memberData as Member, nowUtc).activeMember;
 
     const effectiveIsMod = hasDatabaseModeratorRole(currentMember.role);
 
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
 
     // Hydrate active sleep cycle in_bed and woke_up flags
     const sleeperZone = toValidLuxonZone(currentMember.timezone);
-    const sleeperNow = DateTime.utc().setZone(sleeperZone);
+    const sleeperNow = nowUtc.setZone(sleeperZone);
     const yesterdayDate = sleeperNow.minus({ days: 1 }).startOf('day').toISODate()!;
     const todayDate = sleeperNow.startOf('day').toISODate()!;
 
@@ -94,7 +95,7 @@ export async function GET(request: Request) {
       sanitized.in_bed_at = activeInBedAt;
     }
 
-    const localDate = getSleepCycleDate(currentMember, DateTime.utc(), hasOpenYesterday || Boolean(currentMember.is_in_bed));
+    const localDate = getSleepCycleDate(currentMember, nowUtc, hasOpenYesterday || Boolean(currentMember.is_in_bed));
     const cycleTypes = (logs || [])
       .filter((l: any) => l.local_date === localDate)
       .map((l: any) => l.notification_type);

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin, Member } from '@/lib/db';
+import { supabaseAdmin } from '@/lib/db';
 import { getRequestSessionMemberId } from '@/lib/auth';
 import { DateTime } from 'luxon';
 import { toValidLuxonZone } from '@/lib/timezone';
+import { getEffectiveScheduleTimezone } from '@/lib/sleepEngine';
 import crypto from 'crypto';
 
 /**
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
 
     // 3. Compute sleeper's current local date with Luxon
     const nowUtc = DateTime.utc();
-    const sleeperLocalNow = nowUtc.setZone(toValidLuxonZone((sleeper as Member).timezone));
+    const sleeperLocalNow = nowUtc.setZone(toValidLuxonZone(getEffectiveScheduleTimezone(sleeper, nowUtc)));
     const localDate = sleeperLocalNow.toISODate();
 
     if (!localDate) {
@@ -120,7 +121,7 @@ export async function GET(request: Request) {
 
     const { data: sleeper, error: sleeperErr } = await supabaseAdmin
       .from('members')
-      .select('timezone')
+      .select('timezone,pending_timezone,pending_effective_at')
       .eq('id', sleeper_id)
       .single();
 
@@ -129,7 +130,7 @@ export async function GET(request: Request) {
     }
 
     const nowUtc = DateTime.utc();
-    const localDate = nowUtc.setZone(toValidLuxonZone(sleeper.timezone)).toISODate();
+    const localDate = nowUtc.setZone(toValidLuxonZone(getEffectiveScheduleTimezone(sleeper, nowUtc))).toISODate();
 
     const { count } = await supabaseAdmin
       .from('notification_logs')

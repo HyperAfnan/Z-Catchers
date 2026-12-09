@@ -165,8 +165,9 @@ export function ModDrawer({
   const actorRole = currentUser?.role;
   const isOwner = isModUser && actorRole === 'owner';
   const actorId = currentUser?.id;
-  const canManage = useCallback((member: Member) => isModUser && member.id !== actorId &&
-    (member.role === 'member' || (isOwner && member.role === 'moderator')), [isModUser, actorId, isOwner]);
+  const canManage = useCallback((member: Member) => isModUser && (member.id === actorId
+    ? isOwner && member.is_active
+    : member.role === 'member' || (isOwner && member.role === 'moderator')), [isModUser, actorId, isOwner]);
   const selectedMember = modMembers.find(member => member.id === selectedMemberId);
   const strikeReviewMember = isModUser && selectedMember?.id === strikeReviewMemberId && selectedMember.can_review_strikes
     ? selectedMember : undefined;
@@ -302,6 +303,8 @@ export function ModDrawer({
     if (confirmation && (!selectedMember || !canManage(selectedMember) || rosterRefreshFailed ||
       selectedMember.role !== confirmation.member.role || selectedMember.is_active !== confirmation.member.is_active ||
       selectedMember.is_in_bed !== confirmation.member.is_in_bed ||
+      (confirmation.action === 'wake' && (selectedMember.updated_at !== confirmation.member.updated_at ||
+        selectedMember.in_bed_at !== confirmation.member.in_bed_at)) ||
       selectedMember.last_notified_cycle_date !== confirmation.member.last_notified_cycle_date ||
       selectedMember.last_wake_cycle_date !== confirmation.member.last_wake_cycle_date)) setConfirmation(null);
   }, [isOwner, activeTab, selectedMemberId, selectedMember, editingMember, activeEditor, strikeReviewMemberId,
@@ -889,7 +892,7 @@ export function ModDrawer({
       const res = await fetch('/api/members/in-bed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ memberId: member.id, action: 'cancel' }),
+        body: JSON.stringify({ memberId: member.id, action: 'cancel', staff_action: true, expected_updated_at: member.updated_at }),
       });
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) handleDrawerAccessChanged();
@@ -910,13 +913,14 @@ export function ModDrawer({
 
   function renderMemberTools(member: ModerationRosterMember) {
     const allowed = !rosterRefreshFailed && canManage(member);
-    const canManageAccount = isOwner && allowed;
+    const canManageAccount = isOwner && allowed && member.id !== actorId;
     const busy = Boolean(actionLoadingId) || savingRoleChange;
     const presentTime = (bedtime: string, wake: string) => (
       <span className="tabular-nums">{bedtime} bedtime · {wake} wake</span>
     );
-    const confirmAction = (action: MemberAction, label: string, prompt: string, run: () => Promise<void>) => {
-      const confirming = confirmation?.action === action && confirmation.member.role === member.role && confirmation.member.is_active === member.is_active;
+    const confirmAction = (action: MemberAction, label: string, prompt: string, run: (reviewed: Member) => Promise<void>) => {
+      const confirming = confirmation?.action === action && confirmation.member.id === member.id &&
+        confirmation.member.role === member.role && confirmation.member.is_active === member.is_active;
       const id = `mod-member-confirm-${action}`;
       return (
         <div className="space-y-2">
@@ -936,7 +940,7 @@ export function ModDrawer({
                 <button type="button" className={primaryButton + ' !bg-status-coral'} disabled={busy} onClick={() => {
                   setConfirmation(null);
                   focusControl('mod-member-heading');
-                  void run();
+                  void run(confirmation.member);
                 }}>Confirm</button>
                 <button type="button" id={`${id}-cancel`} className={secondaryButton} onClick={() => {
                   setConfirmation(null);
@@ -1000,7 +1004,7 @@ export function ModDrawer({
           </div>
           {allowed && member.is_active && (member.is_in_bed || (member.last_notified_stage === 'IN_BED_EARLY' &&
             member.last_notified_cycle_date !== member.last_wake_cycle_date)) &&
-            confirmAction('wake', 'Wake Up / Undo Sleep', 'Undo the sleep check-in for', () => handleUndoSleep(member))}
+            confirmAction('wake', 'Wake Up / Undo Sleep', 'Undo the sleep check-in for', handleUndoSleep)}
         </section>
 
         {(member.can_review_strikes || canManageAccount) && (
@@ -1471,13 +1475,13 @@ export function ModDrawer({
           {activeTab === 'punishments' && (
             <section aria-labelledby="mod-punishments-heading" className="space-y-3">
               <h3 id="mod-punishments-heading" className="text-base font-bold">Punishment queue</h3>
-              <ModeratorPunishmentQueue memberHandles={memberHandles} onTaskChanged={onRosterChanged} onAccessChanged={handleDrawerAccessChanged} />
+              <ModeratorPunishmentQueue memberHandles={memberHandles} actorId={actorId} onTaskChanged={onRosterChanged} onAccessChanged={handleDrawerAccessChanged} />
             </section>
           )}
           {activeTab === 'metastrikes' && (
             <section aria-labelledby="mod-metastrikes-heading" className="space-y-3">
               <h3 id="mod-metastrikes-heading" className="text-base font-bold">Metastrike queue</h3>
-              <ModeratorMetastrikeQueue key={actorId} memberHandles={memberHandles}
+              <ModeratorMetastrikeQueue key={actorId} memberHandles={memberHandles} actorId={actorId}
                 onReviewed={() => void onMetastrikeReviewed()} onAccessChanged={handleDrawerAccessChanged} />
             </section>
           )}
@@ -1508,6 +1512,7 @@ export function ModDrawer({
                           <ModerationMemberName name={member.discord_username} handle={member.discord_handle} />
                         </h4>
                       </div>
+                      {member.id === actorId && <p className="text-sm text-status-amber">Your schedule request</p>}
                       <ModeratorScheduleComparison member={member} />
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-night-border pt-2">
                         {effectiveAt.isValid && (

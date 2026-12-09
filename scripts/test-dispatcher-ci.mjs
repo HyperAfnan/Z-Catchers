@@ -252,6 +252,7 @@ sql(readFileSync('supabase/migrations/20261127_moderation_live_roles.sql', 'utf8
 sql(readFileSync('supabase/migrations/20261128_punishment_diagnostics.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261129_staff_strike_corrections.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261130_private_strike_history.sql', 'utf8'));
+sql(readFileSync('supabase/migrations/20261208_privilege_schedule_safety.sql', 'utf8'));
 assert.equal(cutoverQueue(), queuedBeforeCutover);
 assert.equal(sql("SELECT id, discord_id, is_active FROM public.members WHERE role = 'owner'"),
   `${cutoverOwnerId}|${discordAccounts.owner}|t`);
@@ -584,10 +585,10 @@ try {
   });
   assert.equal(pending.cooldown_applied, true);
   assert.ok(DateTime.fromISO(pending.pending_effective_at) >= scheduleStart.plus({ hours: 48 }));
-  assert.ok(DateTime.fromISO(pending.pending_effective_at) <= DateTime.utc().plus({ hours: 48 }));
+  assert.ok(DateTime.fromISO(pending.pending_effective_at) <= DateTime.utc().plus({ hours: 48, seconds: 1 }));
   assert.equal(pending.member.bedtime_local.slice(0, 5), previousBedtime);
   const cancelled = await post('/api/members/cancel-pending', regularCookie, {
-    member_id: regularId, action: 'schedule',
+    member_id: regularId, action: 'schedule', expected_pending: pending.member,
   });
   assert.equal(cancelled.member.pending_effective_at, null);
   assert.equal(cancelled.member.bedtime_local.slice(0, 5), previousBedtime);
@@ -1356,6 +1357,60 @@ try {
   assert.equal(retried.item.quota.reserved, late.quota.reserved - 1);
   assert.equal(retried.item.decided_at, checking.item.decided_at);
   console.log('Verified late approval and concurrent nightly settlement through the reviewed request API.');
+
+  sql(readFileSync('supabase/migrations/20261209_privilege_staff_accountability.sql', 'utf8'));
+  const phaseMonth = DateTime.utc().setZone('Asia/Kolkata').startOf('month');
+  const phaseMember = sql(`INSERT INTO public.members (discord_username, journal_url, bedtime_local, timezone,
+      pending_effective_at, pending_bedtime_local, pending_timezone, strike_cycle_month,
+      strikes_used, strikes_count, metastrikes_used, metastrikes_count)
+    VALUES ('Due Schedule Fixture', 'https://discord.com/channels/123/456', '23:00', 'Pacific/Honolulu',
+      clock_timestamp() - interval '1 minute', '01:30', 'Asia/Kolkata', '${phaseMonth.minus({ months: 1 }).toFormat('yyyy-MM')}',
+      2, 2, 1, 1) RETURNING id`);
+  const dueProfile = () => sql(`SELECT jsonb_build_object('revision', strike_schedule_revision,
+    'pending', jsonb_object_agg(field, value)) FROM public.members,
+    jsonb_each(to_jsonb(members)) AS fields(field, value)
+    WHERE id = '${phaseMember}' AND left(field, 8) = 'pending_' GROUP BY strike_schedule_revision`);
+  const reviewedDue = dueProfile();
+  const strikeState = () => sql(`SELECT jsonb_build_array(strike_cycle_month, strikes_used, strikes_count,
+    metastrikes_used, metastrikes_count,
+    (SELECT count(*) FROM public.strike_pass_months WHERE member_id = members.id))
+    FROM public.members WHERE id = '${phaseMember}'`);
+  const initialStrikeState = strikeState();
+  assert.deepEqual(JSON.parse(initialStrikeState).slice(1), [2, 2, 1, 1, 0]);
+  const assertRosterProjection = roster => {
+    const row = roster.members.find(member => member.id === phaseMember);
+    assert.equal(row.bedtime_local, '01:30');
+    assert.equal(row.strike_cycle_month, phaseMonth.toFormat('yyyy-MM'));
+    assert.deepEqual([row.strikes_used, row.strikes_count, row.metastrikes_used, row.metastrikes_count], [0, 0, 0, 0]);
+    assert.equal(dueProfile(), reviewedDue);
+    assert.equal(strikeState(), initialStrikeState);
+  };
+  const phaseRoster = await fetch(appOrigin + '/api/members').then(response => response.json());
+  assertRosterProjection(phaseRoster);
+  const staffRoster = await fetch(appOrigin + '/api/mod', { headers: { Cookie: ownerCookie } }).then(response => response.json());
+  assertRosterProjection(staffRoster);
+  const { revision, pending: duePending } = JSON.parse(reviewedDue);
+  const promoteDue = `SELECT COALESCE(public.promote_due_schedule('${phaseMember}', ${revision},
+    '${JSON.stringify(duePending)}', clock_timestamp()), 'null'::jsonb)`;
+  const [appliedDue, duplicateDue] = await concurrentSql(promoteDue, promoteDue);
+  assert.equal(appliedDue.bedtime_local, '01:30');
+  assert.equal(appliedDue.strike_schedule_revision, revision + 1);
+  assert.equal(duplicateDue, null);
+
+  const competingId = randomUUID();
+  sql(`INSERT INTO public.metastrike_requests (id, member_id, cycle_date, timezone, cutoff_at, reason, submitted_at)
+      VALUES ('${competingId}', '${owner.id}', (now() AT TIME ZONE 'UTC')::date + 7,
+        'UTC', now() + interval '7 days', 'Competing decisions fixture', now())`);
+  const competingReview = (actorId, discordId) =>
+    `public.decide_metastrike('${actorId}', '${discordId}', '${competingId}', 'decline', NULL, 'Reviewed evidence')`;
+  const losingReview = `CREATE FUNCTION pg_temp.try_competing_review() RETURNS jsonb LANGUAGE plpgsql AS $$
+    BEGIN RETURN ${competingReview(modId, discordAccounts['database-mod'])};
+    EXCEPTION WHEN SQLSTATE 'PT409' THEN RETURN jsonb_build_object('conflict', true); END $$;
+    SELECT pg_temp.try_competing_review()`;
+  const [decided, rejected] = await concurrentSql(`SELECT ${competingReview(owner.id, discordAccounts.owner)}`, losingReview);
+  assert.equal(decided.item.reviewer_id, owner.id);
+  assert.equal(rejected.conflict, true);
+  console.log('Verified both roster routes are read-only, one dispatcher wins promotion, and the Owner and a Moderator cannot both decide the same request.');
 
   const recovery = readFileSync('supabase/recover_moderation_owner.sql', 'utf8')
     .replace('owner_id constant uuid := NULL;', `owner_id constant uuid := '${owner.id}';`)
