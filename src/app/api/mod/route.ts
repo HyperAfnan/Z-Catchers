@@ -14,6 +14,8 @@ import { isValidTimezone, DAY_KEYS, type DayKey, type WeeklySchedule } from '@/l
 import { resolveMemberStrikeCounts, modAdjustPasses, modClearMetastrikeLog } from '@/lib/strikes';
 import { punishmentDependencyResponse, punishmentResponse, punishmentRpcResponse, UUID_PATTERN } from '@/lib/punishments';
 import { DateTime } from 'luxon';
+import { sharedRosterMember } from '@/lib/rosterPrivacy';
+import { COMMUNITY_ADMISSION_ACTIONS, DISCORD_ID_PATTERN, getCommunityAdmission, type CommunityAdmissionAction } from '@/lib/communityAdmission';
 
 const DISCORD_JOURNAL_REGEX = /^https:\/\/(ptb\.|canary\.)?discord\.com\/channels\/\d+\/\d+(\/\d+)?$/;
 const TIME_FORMAT_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -21,8 +23,11 @@ const STRIKE_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CYCLE_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 async function setModerator(actor: StaffActor, body: Record<string, unknown>) {
-  const { member_id, expected_role, new_role } = body;
+  const { member_id, expected_role, new_role, expected_discord_id, expected_access_version } = body;
   if (typeof member_id !== 'string' || !UUID_PATTERN.test(member_id) ||
+      (expected_discord_id !== null && (typeof expected_discord_id !== 'string' || !DISCORD_ID_PATTERN.test(expected_discord_id))) ||
+      (new_role === 'moderator' && !expected_discord_id) ||
+      typeof expected_access_version !== 'string' || !UUID_PATTERN.test(expected_access_version) ||
       (expected_role !== 'member' && expected_role !== 'moderator') ||
       (new_role !== 'member' && new_role !== 'moderator') || expected_role === new_role) {
     return NextResponse.json(
@@ -37,6 +42,8 @@ async function setModerator(actor: StaffActor, body: Record<string, unknown>) {
     p_target_id: member_id,
     p_expected_role: expected_role,
     p_new_role: new_role,
+    p_expected_discord_id: expected_discord_id,
+    p_expected_access_version: expected_access_version,
   });
 
   if (error && /^PT(400|401|403|404|409|428)$/.test(error.code)) {
@@ -64,6 +71,16 @@ export async function GET(request: Request) {
       if (review && auth.status === 503) return punishmentDependencyResponse('moderator read', auth.databaseCode);
       return review ? punishmentResponse({ error: auth.error }, auth.status)
         : NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    if (params.get('view') === 'community_admission') {
+      if (auth.actor.role !== 'owner') return punishmentResponse({ error: 'Owner access is required.' }, 403);
+      const discordId = params.get('discord_id');
+      if (!discordId || !DISCORD_ID_PATTERN.test(discordId)) {
+        return punishmentResponse({ error: 'Enter a verified Discord user ID.' }, 400);
+      }
+      const admission = await getCommunityAdmission(discordId);
+      return punishmentResponse({ admission });
     }
 
     if (review) {
@@ -102,8 +119,10 @@ export async function GET(request: Request) {
         console.error(`[mod] Could not resolve strike counts for ${hydrated.id}:`, error);
       }
       processedMembers.push({
-        ...sanitizeMember(hydrated),
-        access_version: hydrated.access_version,
+        ...(canModerateTarget(auth.actor, hydrated, { allowOwnerSelf: true }) ? {
+          ...sanitizeMember(hydrated),
+          access_version: hydrated.access_version,
+        } : sharedRosterMember(hydrated)),
         can_review_strikes: auth.actor.role === 'owner' || auth.actor.id !== hydrated.id,
         strike_counts_unavailable: !strikeCounts,
         strikes_used: strikeCounts?.strikes_used,
@@ -169,7 +188,7 @@ export async function POST(request: Request) {
     }
     const { actor } = auth;
     const identity = staffIdentity(actor);
-    const ownerOnly = ['set_moderator', 'delete_member', 'purge_seed_members', 'adjust_passes', 'adjust_strikes',
+    const ownerOnly = ['set_community_admission', 'set_moderator', 'delete_member', 'purge_seed_members', 'adjust_passes', 'adjust_strikes',
       'clear_metastrike_log', 'clear_strike_log'].includes(action);
     if (ownerOnly && actor.role !== 'owner') {
       return NextResponse.json({ error: 'Owner access is required.' }, { status: 403 });
@@ -179,6 +198,22 @@ export async function POST(request: Request) {
       if (reauthenticate) return reauthenticate;
     }
     if (action === 'set_moderator') return await setModerator(actor, body);
+    if (action === 'set_community_admission') {
+      const { discord_id, decision } = body;
+      if (typeof discord_id !== 'string' || !DISCORD_ID_PATTERN.test(discord_id) ||
+          !COMMUNITY_ADMISSION_ACTIONS.includes(decision as CommunityAdmissionAction)) {
+        return punishmentResponse({ error: 'Choose an admission action and a verified Discord user ID.' }, 400);
+      }
+      const { data, error } = await supabaseAdmin.rpc('set_community_admission', {
+        ...identity, p_session_digest: actor.sessionDigest, p_recent_seconds: recentSignInSeconds(),
+        p_target_discord_id: discord_id, p_action: decision,
+      });
+      if (error && /^PT(400|401|403|404|409|428)$/.test(error.code)) {
+        return punishmentResponse({ error: error.message }, Number(error.code.slice(2)));
+      }
+      if (error || !data) return punishmentResponse({ error: 'Could not update community admission.' }, 503);
+      return punishmentResponse({ admission: data });
+    }
     if (action === 'toggle_active') {
       return NextResponse.json({ error: 'Refresh the Mod Panel to review the current account status.' },
         { status: actor.role === 'owner' ? 409 : 403 });

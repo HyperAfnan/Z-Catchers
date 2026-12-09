@@ -60,7 +60,7 @@ async function run() {
     assert(fs.existsSync(swPath), 'public/sw.js exists');
 
     const swContent = fs.readFileSync(swPath, 'utf8');
-    assert(swContent.includes("const CACHE_NAME = 'z-catchers-shell-v3'"), 'Uses a new shell cache for the reviewed Metastrike screens');
+    assert(swContent.includes("const CACHE_NAME = 'z-catchers-shell-v4'"), 'Uses a new cache version that expires the older shells');
     assert(swContent.includes('self.skipWaiting()'), 'Calls self.skipWaiting() on install');
     assert(swContent.includes('self.clients.claim()'), 'Calls self.clients.claim() on activate');
     assert(swContent.includes("request.mode === 'navigate'"), 'Network-first for navigate requests');

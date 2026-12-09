@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { getRequestSession, ownsDiscordProfile } from '@/lib/auth';
+import { punishmentResponse } from '@/lib/punishments';
 import { supabaseAdmin, getMemberSleepLogs, SleepLog, getMemberByIdSafe } from '@/lib/db';
 import { DateTime } from 'luxon';
 import { toValidLuxonZone } from '@/lib/timezone';
@@ -46,21 +47,24 @@ function calculateAverageTime(times: string[], anchorAtNoon = false): string | n
  */
 export async function GET(request: Request) {
   try {
+    const session = await getRequestSession(request);
+    if (!session) return punishmentResponse({ error: 'Sign in with Discord.' }, 401);
     const { searchParams } = new URL(request.url);
     const memberId = searchParams.get('memberId');
     const monthParam = searchParams.get('month');
 
     if (!memberId) {
-      return NextResponse.json({ error: 'Missing required query parameter: memberId' }, { status: 400 });
+      return punishmentResponse({ error: 'Missing required query parameter: memberId' }, 400);
     }
 
     // Fetch target member
-    const { data: rawMember, error: memberErr } = await getMemberByIdSafe(memberId);
+    const { data: rawMember, error: memberErr } = await getMemberByIdSafe(memberId, { requireFresh: true });
 
-    if (memberErr || !rawMember) {
-      return NextResponse.json({ error: 'Member not found' }, { status: 404 });
+    if (memberErr || !rawMember?.is_active) {
+      return punishmentResponse({ error: 'Member not found' }, 404);
     }
 
+    const isOwnProfile = ownsDiscordProfile(session, rawMember);
     const nowUtc = DateTime.utc();
     const member = checkCooldownPromotion(rawMember, nowUtc).activeMember;
     const memberTz = toValidLuxonZone(member.timezone);
@@ -69,9 +73,9 @@ export async function GET(request: Request) {
     const targetMonth = monthParam ? monthParam.trim() : localMonth;
     const monthStart = DateTime.fromISO(`${targetMonth}-01`, { zone: 'utc' });
     if (!MONTH_REGEX.test(targetMonth) || !monthStart.isValid || monthStart.year === 0) {
-      return NextResponse.json(
+      return punishmentResponse(
         { error: 'Invalid month format. Expected YYYY-MM (e.g. 2026-11).' },
-        { status: 400 }
+        400
       );
     }
 
@@ -188,11 +192,11 @@ export async function GET(request: Request) {
 
     const checkinDates = (checkinRows || []).map((l: { local_date: string }) => l.local_date);
     const streakDays = calculateSleepStreak(checkinDates, nowLocal);
-    const strikeCounts = await resolveMemberStrikeCounts(member, nowUtc);
+    const strikeCounts = await resolveMemberStrikeCounts(member, nowUtc, { readOnly: true });
     const activeWindow = resolveActiveSleepCycleWindow(member, nowUtc, Boolean(member.is_in_bed));
     const { bucket } = computeMemberState(member, member.timezone, nowUtc);
 
-    return NextResponse.json({
+    return punishmentResponse({
       member: {
         id: member.id,
         name: member.discord_username,
@@ -223,24 +227,22 @@ export async function GET(request: Request) {
       month: targetMonth,
       logs: sleepLogs.map((l) => ({
         cycle_date: l.cycle_date,
-        in_bed_local_time: l.in_bed_local_time,
-        woke_up_local_time: l.woke_up_local_time,
-        target_bedtime: l.target_bedtime,
-        target_wake_time: l.target_wake_time,
-        duration_minutes: l.duration_minutes,
-        wake_source: l.wake_source,
+        ...(isOwnProfile && {
+          in_bed_local_time: l.in_bed_local_time,
+          woke_up_local_time: l.woke_up_local_time,
+          target_bedtime: l.target_bedtime,
+          target_wake_time: l.target_wake_time,
+          duration_minutes: l.duration_minutes,
+          wake_source: l.wake_source,
+        }),
         status: l.status,
       })),
-      summary: {
-        totalLoggedNights,
-        avgDurationMinutes,
-        avgBedtime,
-        avgWakeTime,
-        onTimePercentage,
-      },
+      ...(isOwnProfile && {
+        summary: { totalLoggedNights, avgDurationMinutes, avgBedtime, avgWakeTime, onTimePercentage },
+      }),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return punishmentResponse({ error: message }, 503);
   }
 }

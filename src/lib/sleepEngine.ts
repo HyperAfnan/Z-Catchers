@@ -12,6 +12,7 @@ export const BEDTIME_GRACE_MINUTES = 10;
 /** Cooldown shared by all manual reminders for a sender, recipient, and sleep cycle. */
 export const MANUAL_NAG_COOLDOWN_SECONDS = 5 * 60;
 export const SLEEP_CHECK_IN_STALE_HOURS = 16;
+export const SHARED_CHECKIN_FRESHNESS_SECONDS = 120;
 export type { DayKey, DailySchedule, WeeklySchedule };
 
 export const DAY_KEYS: readonly DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -1366,11 +1367,16 @@ export function getPreviousScheduledBedtime(
   };
 }
 
+function isSharedCheckinFresh(member: Member, now: DateTime): boolean {
+  if (!member.shared_checkin_cycle_date) return true;
+  return Boolean(member.shared_checkin_valid_until && now < DateTime.fromISO(member.shared_checkin_valid_until));
+}
+
 /**
  * Personal protection shown on the roster, using the hydrated sleep cycle and Metastrike evidence.
  */
 export function hasRosterSleepShield(member: Member, at = DateTime.utc()): boolean {
-  if ((member.is_in_bed && !member.is_woke_up) ||
+  if ((member.is_in_bed && !member.is_woke_up && isSharedCheckinFresh(member, at)) ||
       member.is_metastrike_active || member.tonight_strike_log?.record_type === 'metastrike') {
     return true;
   }
@@ -1449,7 +1455,9 @@ export function resolveActiveSleepCycle(
 
   // Calculate yesterday cycle end:
   let yEnd: DateTime;
-  if (effectiveInBed && !hasWokeUpForYesterday) {
+  const sharedCheckin = member.shared_checkin_cycle_date;
+  if (effectiveInBed && !hasWokeUpForYesterday && isSharedCheckinFresh(member, sleeperNow) &&
+      (!sharedCheckin || sharedCheckin === yesterdayCycleDate)) {
     // Authoritative Requirement (Phase 110 & Phase 111 State Machine Alignment):
     // An open check-in remains in the SLEEPING state past scheduled wake_time until an
     // explicit "Wake Up" action is logged, allowing the sleeper to record their wake-up
@@ -1460,7 +1468,9 @@ export function resolveActiveSleepCycle(
     const inBedRef = member.in_bed_at
       ? DateTime.fromISO(member.in_bed_at, { zone: sleeperNow.zone })
       : ySched.bedtimeDateTime;
-    const stalenessLimit = (inBedRef.isValid ? inBedRef : ySched.bedtimeDateTime).plus({ hours: SLEEP_CHECK_IN_STALE_HOURS });
+    // The roster confirms the current check-in without publishing its timestamp.
+    const stalenessLimit = sharedCheckin ? DateTime.fromISO(member.shared_checkin_valid_until!)
+      : (inBedRef.isValid ? inBedRef : ySched.bedtimeDateTime).plus({ hours: SLEEP_CHECK_IN_STALE_HOURS });
     yEnd = DateTime.max(ySched.wakeDateTime, DateTime.min(stalenessLimit, todayWindDownStart));
   } else if (hasWokeUpForYesterday) {
     // Member woke up: keep yesterday's cycle active for post-wake window (up to 4 hours or until today's wind-down)
@@ -1691,9 +1701,11 @@ export function computeMemberState(
     !hasCompletedCycle
   );
 
-  const effectiveInBed = isInBed !== undefined
-    ? (isInBed && !hasCompletedCycle)
-    : (Boolean(member.is_in_bed) || hasDbInBedForActiveCycle);
+  const inBedForCycle = isInBed !== undefined
+    ? isInBed && !hasCompletedCycle
+    : Boolean(member.is_in_bed) || hasDbInBedForActiveCycle;
+  const effectiveInBed = inBedForCycle && isSharedCheckinFresh(member, sleeperNow) &&
+    (!member.shared_checkin_cycle_date || member.shared_checkin_cycle_date === activeCycle.cycleEveningDate);
 
   const isPastWakeTime = sleeperNow >= activeCycle.targetWakeTime;
 

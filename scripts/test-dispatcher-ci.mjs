@@ -59,6 +59,23 @@ function sql(input) {
   return execFileSync('docker', psql, { input, encoding: 'utf8' }).trim();
 }
 
+// Operator-only rows are seeded through the disposable database, outside app enrollment.
+function seedMember(profile) {
+  const data = JSON.stringify(profile).replaceAll("'", "''");
+  return JSON.parse(sql(`
+    WITH supplied AS (SELECT '${data}'::jsonb AS fields), seeded AS (
+      INSERT INTO public.members (discord_username, discord_id, journal_url, bedtime_local, wake_time_local,
+        timezone, role, is_active, created_at, strike_cycle_month)
+      SELECT fields->>'discord_username', fields->>'discord_id', fields->>'journal_url',
+        fields->>'bedtime_local', fields->>'wake_time_local', fields->>'timezone',
+        coalesce(fields->>'role', 'member'), coalesce((fields->>'is_active')::boolean, true),
+        coalesce((fields->>'created_at')::timestamptz, now()),
+        coalesce(fields->>'strike_cycle_month', to_char(now(), 'YYYY-MM'))
+      FROM supplied RETURNING id, discord_username
+    ) SELECT to_jsonb(seeded) FROM seeded
+  `));
+}
+
 function sqlSession(name) {
   const child = spawn('docker', psql);
   let output = '';
@@ -257,6 +274,8 @@ sql(readFileSync('supabase/migrations/20261129_staff_strike_corrections.sql', 'u
 sql(readFileSync('supabase/migrations/20261130_private_strike_history.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261208_privilege_schedule_safety.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
+sql(readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8'));
+assert.equal(sql("SELECT has_table_privilege('service_role', 'public.members', 'INSERT')"), 'f');
 assert.equal(cutoverQueue(), queuedBeforeCutover);
 assert.equal(sql("SELECT id, discord_id, is_active FROM public.members WHERE role = 'owner'"),
   `${cutoverOwnerId}|${discordAccounts.owner}|t`);
@@ -323,6 +342,7 @@ const env = {
   DISCORD_CLIENT_ID: '100000000000000010',
   DISCORD_CLIENT_SECRET: fixtureSecret(),
   DISCORD_COMMUNITY_WEBHOOK_URL: '',
+  DISCORD_COMMUNITY_GUILD_ID: '100000000000000011',
   DISCORD_SMOKE_ACCOUNTS: JSON.stringify(discordAccounts),
 };
 const db = createClient(apiUrl, serviceKey, { auth: { persistSession: false } });
@@ -353,9 +373,9 @@ try {
     { name: 'quiet-before-bed', offset: 10, personal: false, community: true },
     { name: 'rested', offset: -120, personal: true, community: true },
   ];
-  const { data: members } = await db.from('members').insert(fixtures.map(({ name, offset }) => {
+  const members = fixtures.map(({ name, offset }) => {
     const bed = local.plus({ minutes: offset });
-    return {
+    return seedMember({
       discord_username: name,
       discord_id: discordAccounts[name] ?? null,
       journal_url: 'https://discord.com/channels/123/456',
@@ -364,8 +384,8 @@ try {
       wake_time_local: bed.plus({ hours: 8 }).toFormat('HH:mm'),
       created_at: now.minus({ hours: 3 }).toISO(),
       strike_cycle_month: local.toFormat('yyyy-MM'),
-    };
-  })).select('id,discord_username').throwOnError();
+    });
+  });
   const memberId = name => members.find(member => member.discord_username === name).id;
   const cycle = local.toISODate();
   const regularId = memberId('overdue');
@@ -519,15 +539,20 @@ try {
   };
   const callback = await discordCallback('newcomer');
   const join = new URL(callback.headers.get('location'));
-  assert.equal(join.origin + join.pathname, appOrigin + '/join');
+  assert.equal(join.href, appOrigin + '/join?claim=1');
   const onboardingCookie = cookieFrom(callback, 'zcatchers_claim_token');
-  await post('/api/auth/claim-profile', onboardingCookie, { ...profile, journal_url: 123 }, 400);
-  await post('/api/auth/claim-profile', onboardingCookie, { ...profile, wake_time_local: profile.bedtime_local }, 400);
+  const reviewedClaim = { ...profile, expected_discord_id: discordAccounts.newcomer };
+  assert.equal((await getTaskData('/api/auth/claim-profile', onboardingCookie)).discordUser.id, discordAccounts.newcomer);
+  assert.equal((await post('/api/auth/claim-profile', onboardingCookie, {
+    ...reviewedClaim, expected_discord_id: discordAccounts.overdue,
+  }, 409)).code, 'CLAIM_IDENTITY_CHANGED');
+  await post('/api/auth/claim-profile', onboardingCookie, { ...reviewedClaim, journal_url: 123 }, 400);
+  await post('/api/auth/claim-profile', onboardingCookie, { ...reviewedClaim, wake_time_local: profile.bedtime_local }, 400);
   await post('/api/auth/claim-profile', onboardingCookie, {
-    ...profile, weekly_schedule: { mon: { bedtime: 123, wake_time: '07:00' } },
+    ...reviewedClaim, weekly_schedule: { mon: { bedtime: 123, wake_time: '07:00' } },
   }, 400);
   const { member: newcomer, token: browserToken } = await post('/api/auth/claim-profile', onboardingCookie, {
-    ...profile, timezone: 'UTC', claim_token: join.searchParams.get('claim_token'), option: 'new',
+    ...reviewedClaim, timezone: 'UTC', option: 'new',
   }, 201);
   assert.equal(browserToken, undefined);
   const newcomerCookie = await signIn('newcomer', newcomer.id, false, 'member');
@@ -555,9 +580,9 @@ try {
   await post('/api/mod', regularCookie, { action: 'verify' }, 403);
   const moderatorSessions = new Map();
   for (const account of ['database-mod', 'second-mod']) {
-    const { data: moderator } = await db.from('members').insert({
+    const moderator = seedMember({
       ...profile, role: 'moderator', discord_username: account, discord_id: discordAccounts[account],
-    }).select('id').single().throwOnError();
+    });
     const cookie = await signIn(account, moderator.id, true, 'moderator');
     moderatorSessions.set(account, cookie);
     assert.equal((await fetch(appOrigin + '/api/mod', { headers: { Cookie: cookie } })).status, 200);
@@ -573,9 +598,9 @@ try {
   const secondModCookie = moderatorSessions.get('second-mod');
 
   for (const [account, role] of [['inactive-member', 'member'], ['inactive-mod', 'moderator']]) {
-    await db.from('members').insert({
+    seedMember({
       ...profile, role, is_active: false, discord_username: account, discord_id: discordAccounts[account],
-    }).throwOnError();
+    });
     const callback = await discordCallback(account);
     assert.ok(!callback.headers.getSetCookie().some(header => /^zcatchers_session=[^;]/.test(header)),
       `${role} fixture must not get a session while inactive`);
@@ -906,7 +931,10 @@ try {
   console.log('Verified visibility rollback and reopening preserve completed history and keep the new writer active.');
 
   const origin = { Origin: appOrigin };
-  const promote = { action: 'set_moderator', member_id: newcomer.id, expected_role: 'member', new_role: 'moderator' };
+  const reviewedAccess = id => JSON.parse(sql(`SELECT jsonb_build_object('expected_discord_id', discord_id,
+    'expected_access_version', access_version) FROM public.members WHERE id = '${id}'`));
+  const promote = { action: 'set_moderator', member_id: newcomer.id, expected_role: 'member', new_role: 'moderator',
+    ...reviewedAccess(newcomer.id) };
   const revoke = { ...promote, expected_role: 'moderator', new_role: 'member' };
   await post('/api/mod', dbModCookie, promote, 403, origin);
   await post('/api/mod', secondModCookie, promote, 403, origin);
@@ -935,7 +963,7 @@ try {
     { ...origin, 'x-mod-passcode': retiredPasscode });
   await post('/api/mod', newcomerCookie, approveCutoverRequest, 403, origin);
   assert.equal(cutoverQueue(), queuedBeforeCutover);
-  assert.equal((await post('/api/mod', ownerCookie, promote, 200, origin)).role, 'moderator');
+  assert.equal((await post('/api/mod', ownerCookie, { ...promote, ...reviewedAccess(newcomer.id) }, 200, origin)).role, 'moderator');
   assert.equal((await sessionState(newcomerCookie)).authenticated, false);
   const promotedCookie = await signIn('newcomer', newcomer.id, true, 'moderator');
   const moderatorReviewed = await readCutoverRequest(promotedCookie);
@@ -945,7 +973,7 @@ try {
     WHERE id = '${cutoverMemberId}'`), '22:30|Asia/Kolkata|t');
   assert.equal(sql(`SELECT actor_id FROM public.moderation_actions
     WHERE target_id = '${cutoverMemberId}' AND action = 'approve_cooldown'`), newcomer.id);
-  assert.equal((await post('/api/mod', ownerCookie, revoke, 200, origin)).role, 'member');
+  assert.equal((await post('/api/mod', ownerCookie, { ...revoke, ...reviewedAccess(newcomer.id) }, 200, origin)).role, 'member');
   await post('/api/mod', promotedCookie, approveCutoverRequest, 401, origin);
   assert.equal((await fetch(appOrigin + '/api/mod', { headers: { Cookie: promotedCookie } })).status, 401);
   console.log('Verified the upgrade preserved the queued request, a freshly signed-in Moderator approved it, and demotion revoked that session.');
@@ -1435,7 +1463,12 @@ try {
     assert.equal(dueProfile(), reviewedDue);
     assert.equal(strikeState(), initialStrikeState);
   };
-  const phaseRoster = await fetch(appOrigin + '/api/members').then(response => response.json());
+  await getTaskData('/api/members', '', 401);
+  await getTaskData('/api/members/sleep-history?memberId=' + phaseMember, '', 401);
+  const phaseRoster = await getTaskData('/api/members', regularCookie);
+  const sharedRow = phaseRoster.members.find(member => member.id === phaseMember);
+  assert.equal(sharedRow.pending_effective_at, undefined);
+  assert.equal(sharedRow.discord_id, undefined);
   assertRosterProjection(phaseRoster);
   const staffRoster = await fetch(appOrigin + '/api/mod', { headers: { Cookie: ownerCookie } }).then(response => response.json());
   assertRosterProjection(staffRoster);
@@ -1472,7 +1505,7 @@ try {
   assert.ok(recoveryResult.startsWith(`${owner.id}|${discordAccounts['recovered-owner']}|t|`));
   sql(recovery);
   assert.equal(recoveredOwner(), recoveryResult);
-  const revokeAfterRecovery = { action: 'set_moderator', member_id: newcomer.id, expected_role: 'moderator', new_role: 'member' };
+  const revokeAfterRecovery = { ...revoke, ...reviewedAccess(newcomer.id) };
   await post('/api/mod', ownerCookie, revokeAfterRecovery, 401, origin);
   const recoveredCookie = await signIn('recovered-owner', owner.id, true, 'owner');
   await post('/api/mod', recoveredCookie, revokeAfterRecovery, 200, origin);

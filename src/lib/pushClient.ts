@@ -338,42 +338,21 @@ export function clearLegacyAuthToken(): void {
   }
 }
 
-/**
- * Retrieves the stored authenticated member object
- */
-export function getStoredAuthMember<T = unknown>(): T | null {
-  if (typeof localStorage === 'undefined') return null;
-  const raw = localStorage.getItem(STORAGE_KEY_AUTH_MEMBER);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Stores or clears the authenticated member object
- */
-export function setStoredAuthMember(member: unknown | null): void {
-  if (typeof localStorage === 'undefined') return;
-  if (member) {
-    localStorage.setItem(STORAGE_KEY_AUTH_MEMBER, JSON.stringify(member));
-    if (typeof member === 'object' && member !== null && 'id' in member) {
-      setStoredMemberId((member as { id: string }).id);
-    }
-  } else {
-    localStorage.removeItem(STORAGE_KEY_AUTH_MEMBER);
-    setStoredMemberId(null);
-  }
-}
-
-/**
- * Clears all authentication credentials and member session data
- */
-export function clearAuthSession(): void {
+/** Remove private data written by older versions of the app. */
+export function clearLegacyPrivateStorage(): void {
   clearLegacyAuthToken();
-  setStoredAuthMember(null);
+  try {
+    localStorage.removeItem(STORAGE_KEY_AUTH_MEMBER);
+    localStorage.removeItem('zcatchers_cached_roster');
+    localStorage.removeItem('zcatchers_starred_members');
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+}
+
+export function clearAuthSession(): void {
+  clearLegacyPrivateStorage();
+  setStoredMemberId(null);
 }
 
 /**

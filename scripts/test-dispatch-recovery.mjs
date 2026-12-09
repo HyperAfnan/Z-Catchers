@@ -45,6 +45,7 @@ let promoteSchedule;
 let readProjection = id => refreshProjection(id);
 let refreshProjection = id => ({ data: null, error: { message: 'Unexpected refresh for ' + id } });
 supabaseAdmin.rpc = async (name, params) => {
+  if (name === 'get_member_punishments') return { data: null, error: { code: 'PT503' } };
   if (name === 'reconcile_checking_metastrikes') return { data: null, error: null };
   if (name === 'claim_manual_nag') return claimNag(params);
   if (name === 'apply_nightly_strike') return applyStrike(params);
@@ -732,7 +733,10 @@ refreshProjection = id => {
   return { data: null, error: { message: 'rollover failed' } };
 };
 Settings.now = () => Date.parse('2026-12-01T23:15Z');
-const roster = await getRoster(new Request('http://localhost/api/members'));
+const staffCookie = 'zcatchers_session=' + createFixtureSession({
+  memberId: staffProfile.id, discordId: staffProfile.discord_id, role: staffProfile.role,
+});
+const roster = await getRoster(new Request('http://localhost/api/members', { headers: { Cookie: staffCookie } }));
 assert.equal(roster.status, 200);
 const rosterMembers = (await roster.json()).members;
 assert.deepEqual(rosterMembers.map(member => member.id), [primary.id, other.id]);
@@ -743,7 +747,7 @@ assert.equal(rosterMembers[1].strike_counts_unavailable, false);
 assert.equal(rosterMembers[1].bedtime_local, '23:55');
 assert.equal(staffProfile.pending_effective_at, '2026-12-01T23:00Z');
 const modRoster = await getModRoster(new Request('http://localhost/api/mod', {
-  headers: { Cookie: 'zcatchers_session=' + createFixtureSession({ memberId: staffProfile.id, discordId: staffProfile.discord_id, role: staffProfile.role }) },
+  headers: { Cookie: staffCookie },
 }));
 assert.equal(modRoster.status, 200);
 const modMembers = (await modRoster.json()).members;
