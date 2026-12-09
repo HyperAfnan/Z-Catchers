@@ -53,6 +53,7 @@ const UNIT_TESTS = [
   'test-strike-persistence-and-alias-reconciliation.mjs',
   'test-moderation-live-roles.mjs',
   'test-privilege-database-grants.mjs',
+  'test-staff-correction-notice.mjs',
   'test-moderation-drawer.mjs',
   'test-decluttering-issue-sync.mjs',
   'test-pinned-self-action-bar.mjs',

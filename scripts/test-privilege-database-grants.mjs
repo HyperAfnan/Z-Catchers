@@ -5,6 +5,8 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 const migration = readFileSync('supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql', 'utf8');
 const schema = readFileSync('supabase/schema.sql', 'utf8');
+const auditMigration = readFileSync('supabase/migrations/20261213_privilege_staff_correction_audit.sql', 'utf8');
+const pushMigration = readFileSync('supabase/migrations/20261214_privilege_push_rotation_cutover.sql', 'utf8');
 const migrationStart = schema.indexOf(migration);
 assert.ok(migrationStart > 0, 'Mirror the hardening migration in the bootstrap schema.');
 
@@ -64,6 +66,10 @@ try {
   await db.exec(migration);
   await db.exec(migration);
   assert.deepEqual(await serviceGrants(), originalServiceGrants);
+  assert.ok(schema.includes(auditMigration));
+  assert.ok(schema.includes(pushMigration));
+  await db.exec(auditMigration);
+  await db.exec(pushMigration);
   assert.equal(await extensionExecute(), true);
   assert.equal((await db.query(
     "SELECT has_function_privilege('anon', 'auth.role()', 'EXECUTE') AS allowed",
@@ -154,6 +160,36 @@ try {
   assert.equal(selfEdit.details.after.bedtime_local, '22:00');
   assert.doesNotMatch(JSON.stringify(selfEdit.details), /journal_url|passcode_hash|token_digest/);
   assert.equal((await db.query('SELECT count(*)::int AS count FROM public.moderation_actions')).rows[0].count, 3);
+
+  const demo = (await db.query(`
+    INSERT INTO public.members (discord_username, journal_url, bedtime_local, timezone)
+    VALUES ('Demo', 'https://discord.com/channels/1/2', '23:00', 'UTC')
+    RETURNING id, discord_username, discord_handle, journal_url
+  `)).rows[0];
+  const ownerDigest = 'c'.repeat(64);
+  await withRole('service_role', async () => {
+    await db.query('SELECT public.create_member_session($1, $2, $3, $4, 900, 3600, 3600)',
+      [owner.id, owner.discord_id, owner.access_version, ownerDigest]);
+    const deleteProfile = 'SELECT public.delete_member_with_session($1, $2, $3, 900, $4, $5)';
+    const deletion = [owner.id, owner.discord_id, ownerDigest, member.id];
+    await assert.rejects(db.query(deleteProfile, [...deletion, ' ']), { code: 'PT400' });
+    await db.query(deleteProfile, [...deletion, 'Verified permanent removal']);
+    const purge = 'SELECT public.purge_moderation_demo_members($1, $2, $3, $4) AS removed';
+    assert.deepEqual((await db.query(purge, [owner.id, owner.discord_id, JSON.stringify([demo]), 'End of demo']))
+      .rows[0].removed, [{ id: demo.id, discord_username: 'Demo' }]);
+    assert.deepEqual((await db.query(purge, [owner.id, owner.discord_id, JSON.stringify([demo]), 'End of demo']))
+      .rows[0].removed, []);
+  });
+  const { rows: destructiveAudit } = await db.query(`
+    SELECT actor_discord_id, target_id, action, reason, details FROM public.moderation_actions
+    WHERE action IN ('delete_member', 'purge_seed_member') ORDER BY id
+  `);
+  assert.deepEqual(destructiveAudit, [
+    { actor_discord_id: owner.discord_id, target_id: member.id, action: 'delete_member', reason: 'Verified permanent removal',
+      details: { before: { role: 'member', is_active: false }, after: null } },
+    { actor_discord_id: owner.discord_id, target_id: demo.id, action: 'purge_seed_member', reason: 'End of demo',
+      details: { before: { role: 'member', is_active: true }, after: null } },
+  ]);
 
   console.log('Browser grants, RPC overloads, future defaults and transactional staff audit passed.');
 } finally {

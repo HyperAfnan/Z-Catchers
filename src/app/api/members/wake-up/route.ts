@@ -12,7 +12,7 @@ import {
 } from '@/lib/db';
 import { DateTime } from 'luxon';
 import { getRequestSessionMemberId, sanitizeMember } from '@/lib/auth';
-import { authorizeProfileAction, checkStaffSleepVersion, staffIdentity, staffWriteError } from '@/lib/moderation';
+import { authorizeProfileAction, checkStaffSleepVersion, staffCorrectionReason, staffIdentity, staffWriteError } from '@/lib/moderation';
 import { checkCooldownPromotion, getNightScheduleDateTime, getSleepCycleDate, resolveActiveSleepCycleWindow } from '@/lib/sleepEngine';
 import { toValidLuxonZone } from '@/lib/timezone';
 
@@ -358,9 +358,11 @@ export async function POST(request: Request) {
     let updatedMember: Member | null;
     let isDurable;
     if (staff) {
+      const reason = staffCorrectionReason(body.reason);
+      if (reason instanceof Response) return reason;
       const { data, error } = await supabaseAdmin.rpc('moderate_sleep', {
         ...staffIdentity(staff), p_target_id: member.id, p_action: 'log_wake', p_cycle: targetCycleDate,
-        p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_entry: sleepEntry,
+        p_now: nowUtc.toISO(), p_expected_updated_at: body.expected_updated_at, p_entry: { ...sleepEntry, staff_reason: reason },
         p_guarded: guardedWake,
         p_expected_in_bed_at: guardedWake ? expectedCheckIn?.toISO() ?? null : existingInBedAt,
         p_expected_sleep_updated_at: existingLog?.updated_at ?? null,
