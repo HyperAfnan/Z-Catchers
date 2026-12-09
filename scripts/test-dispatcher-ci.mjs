@@ -275,6 +275,12 @@ sql(readFileSync('supabase/migrations/20261130_private_strike_history.sql', 'utf
 sql(readFileSync('supabase/migrations/20261208_privilege_schedule_safety.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8'));
 sql(readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8'));
+sql(readFileSync('supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql', 'utf8'));
+for (const role of ['anon', 'authenticated']) {
+  assert.equal(sql(`SELECT has_table_privilege('${role}', 'public.members', 'SELECT'),
+    has_table_privilege('${role}', 'public.punishment_task_status', 'SELECT'),
+    has_function_privilege('${role}', 'public.bind_push_subscription(uuid,text,text,text,text,text,text,boolean,boolean,text)', 'EXECUTE')`), 'f|f|f');
+}
 assert.equal(sql("SELECT has_table_privilege('service_role', 'public.members', 'INSERT')"), 'f');
 assert.equal(cutoverQueue(), queuedBeforeCutover);
 assert.equal(sql("SELECT id, discord_id, is_active FROM public.members WHERE role = 'owner'"),
@@ -631,7 +637,11 @@ try {
   const replacementMemberCookie = await signIn('inactive-member', memberToActivate, false, 'member');
   await post('/api/auth/logout', replacementMemberCookie, {});
   assert.equal((await sessionState(replacementMemberCookie)).authenticated, false);
-  assert.equal(sql("SELECT count(*) FROM public.moderation_actions WHERE target_id = '" + memberToActivate + "'"), '3');
+  const activationAudit = JSON.parse(sql(`SELECT jsonb_agg(jsonb_build_array(actor_discord_id,
+    details->'before'->'is_active', details->'after'->'is_active') ORDER BY id)
+    FROM public.moderation_actions WHERE target_id = '${memberToActivate}'`));
+  assert.deepEqual(activationAudit, [[discordAccounts['database-mod'], false, true],
+    [discordAccounts['database-mod'], true, false], [discordAccounts['database-mod'], false, true]]);
   console.log('Verified Moderator activation restrictions, audited status changes, admission blocks, and session revocation.');
 
   const previousBedtime = local.minus({ minutes: 16 }).toFormat('HH:mm');

@@ -24,9 +24,11 @@ import { GET as oldRegisterPage, POST as oldRegister } from '../src/app/api/auth
 const db = new PGlite();
 const migration = readFileSync('supabase/migrations/20261210_privilege_sessions_and_activation.sql', 'utf8');
 const phaseThree = readFileSync('supabase/migrations/20261211_privilege_privacy_and_admission.sql', 'utf8');
+const phaseFour = readFileSync('supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql', 'utf8');
 const schema = readFileSync('supabase/schema.sql', 'utf8').replace('CREATE EXTENSION IF NOT EXISTS "pgcrypto";', '');
 assert.ok(schema.includes(migration));
-assert.ok(schema.endsWith(phaseThree));
+assert.ok(schema.includes(phaseThree));
+assert.ok(schema.includes(phaseFour));
 await db.exec(`
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
   CREATE SCHEMA auth; CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS 'SELECT current_user::text';
@@ -45,6 +47,7 @@ const { rows: [owner, mod, peer, member, blocked, candidate] } = await db.query(
 await db.exec(migration);
 await db.exec('GRANT SELECT, INSERT, UPDATE ON public.members TO service_role');
 await db.exec(phaseThree);
+await db.exec(phaseFour);
 await db.exec('SET ROLE service_role');
 await assert.rejects(() => db.query(`INSERT INTO public.members (discord_username, discord_id, journal_url, bedtime_local, timezone)
   VALUES ('Legacy Enrollment', '2229', 'https://discord.com/channels/1/2', '23:00', 'UTC')`), { code: '42501' });

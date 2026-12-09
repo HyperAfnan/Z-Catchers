@@ -1,6 +1,6 @@
 # Privilege and accountability hardening plan
 
-**Status** Phases 0–2 are merged into dev. Phase 3 is implemented on its feature branch. The December 8 audit used production main at **9795e26** ([PR #143][release]). Verify the app release and database migration state before production changes.
+**Status** Phases 0–3 are merged into dev. Phase 4 starts with database grants and staff roster audit evidence. The December 8 audit used production main at **9795e26** ([PR #143][release]). Verify the app release and database migration state before production changes.
 
 [Production privilege audit](HANDOFF.md#december-8--production-privilege-audit) · [Feature branch workflow](PUNISHMENTS_IMPLEMENTATION_PLAN.md#feature-branch-workflow) · [Production release checklist](PUNISHMENTS_RELEASE_CHECKLIST.md)
 
@@ -78,6 +78,8 @@ Account activation and admission blocks are separate. A Moderator can reverse an
 - Recheck the inventory before removing credentialless legacy push rotation. The audit found zero active legacy bindings. Preserve signed-in repair, device-scoped background rotation, and exact retries. Validate subscribe, unsubscribe, installed-PWA restart, notification taps, and journal links with isolated delivery before production.
 - **Production exit.** Use the [Phase 1 release checks](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-1) to match the app release and database migrations, verify sign-in and scheduler health, and check the Owner's existing task.
 - **Recovery and handoff.** Pause the affected rollout step on an unexpected privilege or ledger change. Restore only a known safe app path or minimal database grant, and preserve role, task, request, session revocation, and block history. Record production evidence and next actions in [HANDOFF.md](HANDOFF.md). Update [PROJECT_SPEC.md](PROJECT_SPEC.md), [BACKEND_TZ_PWA_SPEC.md](BACKEND_TZ_PWA_SPEC.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), and the rollout checklists as behavior ships.
+
+**Phase 4 first migration.** Apply [the grants and roster audit migration](supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql) after Phase 3. App tables, views, sequences, and RPC overloads in `public` use the server database role. The migration retains explicit server grants and tightens the defaults for objects created by the migration role. It records the verified actor and a scoped before/after snapshot for roster and account status changes. The [Phase 4 checklist](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-4) covers the legacy push inventory and production verification.
 
 ### Test suites to extend
 

@@ -552,6 +552,12 @@ Retrieves monthly sleep & wake logs and summary statistics for self or any commu
   * `onTimePercentage`: Percentage of logged nights with `status === 'on_time'`.
   * Demo member auto-population: If querying a demo profile with empty records, generates 30 days of realistic history on-the-fly.
 
+### Database access and roster audit
+
+Apply [the Phase 4 grants and roster audit migration](supabase/migrations/20261212_privilege_database_grants_and_roster_audit.sql) after community admission. The server database role handles application reads and writes. The application tables keep RLS. The migration revokes direct browser-role grants across application tables, views, sequences and routine overloads in `public`, while preserving extension objects and explicit server grants. Run the migration as the role that creates application objects so future grants inherit the new defaults. PostgreSQL applies the default function execute change for that role across schemas.
+
+New roster and activation audit entries store the verified Discord actor ID and action-specific evidence in `moderation_actions`. Schedule overrides record the previous and resulting schedules. Account status changes record the target role and active state as the same transaction revokes sessions. Routine profile edits record their update timestamps. Audit snapshots are available in the database operator session. Existing rows retain their recorded evidence.
+
 ### Community admission and roster privacy
 
 Apply `20261211_privilege_privacy_and_admission.sql` after the Phase 2 session migration. `DISCORD_COMMUNITY_GUILD_ID` is a server-side setting. OAuth uses Discord's `guilds.members.read` scope to verify the signed-in account against the configured guild. The short-lived onboarding proof stays in an HttpOnly cookie. The migration revokes direct member inserts from the application database role. The admission RPC creates profiles under its database owner and checks current admission under the same Discord identity lock used for Owner decisions. Session issuance uses that lock too. Older linked profiles keep admission, and newly enrolled and relinked accounts recheck on Discord sign-in. Provider failures deny enrollment through the guild path.

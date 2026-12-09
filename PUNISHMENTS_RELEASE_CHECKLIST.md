@@ -173,6 +173,22 @@ For releases with `20261205_owner_metastrike_review.sql` installed before privil
 2. In **Mod Panel → Metastrikes**, check that the Owner can decide their own request and that one Moderator can decide another Moderator's request or the Owner's. Confirm a Moderator's own request is absent from their staff queue. Verify the saved reviewer and one pass charge for an eligible approval.
 3. In **Mod Panel → Punishments**, confirm the Owner's existing task appears under its original ID and retains its action history. The Owner can manage their own task, and Moderators can manage tasks for other Moderators and the Owner. Verify ordinary sign-in and scheduler health on the existing deployment.
 
+### Verify privilege hardening Phase 4
+
+1. Match the deployed app SHA to its database migration ledger, capture the restorable point and aggregate baselines, and finish the Phase 1 checks above. Apply Phases 2 and 3 in order using their [cutover instructions](PRIVILEGE_HARDENING_PLAN.md#phase-2--sessions-and-account-activation).
+2. Apply `20261212_privilege_database_grants_and_roster_audit.sql` as the role that owns and creates app objects. Verify both browser database roles cannot query the application tables or views or execute app RPCs. Confirm the server can serve the signed-in roster and complete a dispatcher cycle. Record the applied migration, tested app SHA, scheduler result, and ledger check in the handoff.
+3. Review a controlled staff schedule override and a Member activation change. Check the verified actor, target, and before/after values in the restricted audit. Confirm a stale activation attempt writes no second row and the previous member session stays revoked. Verify the Owner's existing task retains its ID and action history.
+4. Before retiring credentialless background push rotation, recheck active bindings from the operator database session. If the count is positive, repair those linked devices through signed-in notification settings and repeat the inventory. After retirement, verify signed-in subscribe and unsubscribe, exact retries, device-scoped background rotation, installed PWA restart, and notification taps and journal links with isolated delivery.
+
+```sql
+SELECT count(*) AS active_legacy_push_bindings
+FROM public.push_subscriptions AS subscription
+JOIN public.members AS member ON member.id = subscription.member_id
+WHERE member.is_active AND subscription.rotation_digest IS NULL;
+```
+
+If access or ledger verification fails, pause the release and compare against the baseline before restoring the smallest required server grant or deploying a compatible fix. Preserve the existing audit and revocation history.
+
 ### Pause intake and recover
 
 Keep review required, retain the additive migrations and preserve the active strike writer. Pause new submissions on the rollout row. Review, withdrawal and private history remain available on a compatible build. Accepted requests still hold affected tasks while pending.
