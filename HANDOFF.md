@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated** 2026-12-10T01:17:10+05:30
-> **Active working branch** `codex/privilege-4-hardening-and-release` at implementation commit `ac64855`, based on `origin/dev` at `baad8d7`.
-> **Verification** Node.js 22.23.5 passed `npx tsc --noEmit`, `npm run build`, and all 61 `npm run test:unit` suites. Edge fixtures at 390 px and 1440 px verified sleep and pass confirmations. Hosted [build and unit checks](https://github.com/KrishJdev/Z-Catchers/actions/runs/48358933688/job/148499779881) and [disposable Supabase dispatcher and push checks](https://github.com/KrishJdev/Z-Catchers/actions/runs/48358933877/job/148499780846) passed on `ac64855`. Production and installed-device signoff remain pending.
+> **Last Updated:** 2026-12-10T21:48:00Z
+> **Active working branch:** `feat/guided-tour` rebased onto `origin/dev` (`82a411c`).
+> **Verification:** `npx tsc --noEmit`, all 62 of 62 `npm run test:unit` suites, and isolated `npm run build` (34/34 routes) passed cleanly after rebasing onto `origin/dev` (`82a411c`).
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -15,6 +15,21 @@
 
 ---
 
+## December 11 - Guided Tour Production Wiring, `first_tour_status`, and Backfill Script
+
+- Added `first_tour_status BOOLEAN NOT NULL DEFAULT FALSE` in `supabase/migrations/20261211_guided_tour_flag.sql`, mirrored it in `supabase/schema.sql`, and added `first_tour_status` to `Member` and `getExistingMemberColumns()` baseline in `src/lib/db.ts`.
+- Added `POST /api/members/tour` (`src/app/api/members/tour/route.ts`) with same-origin + async revocable Discord session checks (`getRequestSession` + `ownsDiscordProfile`) to persist `first_tour_status = true` on Done/Skip/Escape.
+- Exposed `first_tour_status` only to the authenticated viewer via `privateMemberFields` in `src/lib/rosterPrivacy.ts`, leaving `sharedRosterMember` free of private tour state.
+- Created `scripts/seed-first-tour-done.mjs` (`seedFirstTourStatus`, supporting `--dry-run`) to idempotently backfill all existing members to `first_tour_status = true`.
+- Added a **Guided tour** row to **Account settings** in `src/components/MyScheduleModal.tsx` so all users can launch/replay the tour anytime.
+- Wired `<GuidedTour />` into `src/app/page.tsx` (`currentUser.first_tour_status === false` auto-start guard, persistent Done/Skip completion, `data-tour` targets with `tour-primary-card` fallback across Overdue and Winding Down), extracted the shared `RosterIntro` component (`src/components/RosterIntro.tsx`) used by both `src/app/page.tsx` and `src/app/tour-prototype/page.tsx`, updated `src/lib/guidedTourSteps.ts`, and added `scripts/test-guided-tour.mjs`.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Guided tour tooltip UI & `/tour-prototype` | DONE | Keep `/tour-prototype` for visual preview or remove once production rollout is verified. |
+| `first_tour_status` migration, API, Account settings trigger, and backfill script | DONE | Apply `supabase/migrations/20261211_guided_tour_flag.sql` and run `node --env-file=.env scripts/seed-first-tour-done.mjs` against production Supabase before deploying. |
+
+---
 
 ## December 9 — Privilege hardening Phase 4
 
