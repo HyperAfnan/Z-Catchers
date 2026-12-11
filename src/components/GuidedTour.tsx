@@ -167,6 +167,27 @@ export function GuidedTour({
       if (event.key === 'Escape') {
         event.preventDefault();
         onSkip();
+      } else if (event.key === 'Tab' && tooltipRef.current) {
+        const focusables = Array.from(
+          tooltipRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])')
+        ).filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible');
+
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (!tooltipRef.current.contains(document.activeElement)) {
+          event.preventDefault();
+          first.focus();
+        } else if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       } else if (!isEditing && event.key === 'ArrowRight') {
         event.preventDefault();
         if (isLastStep) onComplete();

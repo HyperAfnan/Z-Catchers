@@ -2,6 +2,9 @@
 import { createClient } from '@supabase/supabase-js';
 import { pathToFileURL } from 'node:url';
 
+const PAGE_SIZE = 1000;
+const UPDATE_CHUNK_SIZE = 100;
+
 /**
  * Marks all existing members whose `first_tour_status` is not yet `true` as `true`.
  * Idempotent: members already marked `true` are left untouched, and new users created
@@ -12,16 +15,33 @@ import { pathToFileURL } from 'node:url';
  */
 export async function seedFirstTourStatus(client, options = {}) {
   const dryRun = Boolean(options.dryRun);
+  const rows = [];
 
-  const { data: allMembers, error: countErr } = await client
-    .from('members')
-    .select('id, discord_username, first_tour_status');
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const query = client
+      .from('members')
+      .select('id, discord_username, first_tour_status');
+    const orderedQuery =
+      typeof query.order === 'function'
+        ? query.order('id', { ascending: true })
+        : query;
+    const pagedQuery =
+      typeof orderedQuery.range === 'function'
+        ? orderedQuery.range(from, from + PAGE_SIZE - 1)
+        : orderedQuery;
 
-  if (countErr) {
-    throw new Error(`Failed to inspect members table: ${countErr.message}`);
+    const { data, error: countErr } = await pagedQuery;
+    if (countErr) {
+      throw new Error(`Failed to inspect members table: ${countErr.message}`);
+    }
+
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE || typeof orderedQuery.range !== 'function') {
+      break;
+    }
   }
 
-  const rows = allMembers || [];
   const pendingRows = rows.filter((row) => row.first_tour_status !== true);
   const alreadyDoneCount = rows.length - pendingRows.length;
 
@@ -36,17 +56,24 @@ export async function seedFirstTourStatus(client, options = {}) {
   }
 
   const pendingIds = pendingRows.map((row) => row.id);
-  const { data: updatedRows, error: updateErr } = await client
-    .from('members')
-    .update({
-      first_tour_status: true,
-      updated_at: new Date().toISOString(),
-    })
-    .in('id', pendingIds)
-    .select('id');
+  const updatedAt = new Date().toISOString();
+  let updatedCount = 0;
 
-  if (updateErr) {
-    throw new Error(`Failed to backfill first_tour_status: ${updateErr.message}`);
+  for (let i = 0; i < pendingIds.length; i += UPDATE_CHUNK_SIZE) {
+    const chunk = pendingIds.slice(i, i + UPDATE_CHUNK_SIZE);
+    const { data: updatedRows, error: updateErr } = await client
+      .from('members')
+      .update({
+        first_tour_status: true,
+        updated_at: updatedAt,
+      })
+      .in('id', chunk)
+      .select('id');
+
+    if (updateErr) {
+      throw new Error(`Failed to backfill first_tour_status: ${updateErr.message}`);
+    }
+    updatedCount += (updatedRows || chunk).length;
   }
 
   return {
@@ -54,7 +81,7 @@ export async function seedFirstTourStatus(client, options = {}) {
     totalMembers: rows.length,
     alreadyDoneCount,
     pendingCount: pendingRows.length,
-    updatedCount: (updatedRows || pendingRows).length,
+    updatedCount,
   };
 }
 

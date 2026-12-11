@@ -238,7 +238,7 @@ try {
   clearInMemoryMembers();
 }
 
-// 7. Existing users backfill seed script (dry-run + idempotent update)
+// 7. Existing users backfill seed script (dry-run + chunked idempotent update)
 function createMockSupabase(initialRows) {
   const rows = initialRows.map((r) => ({ ...r }));
   let updateCalls = 0;
@@ -248,8 +248,16 @@ function createMockSupabase(initialRows) {
     from(table) {
       assert.equal(table, 'members');
       return {
-        async select() {
-          return { data: rows.map((r) => ({ ...r })), error: null };
+        select() {
+          return {
+            order() {
+              return {
+                async range(from, to) {
+                  return { data: rows.slice(from, to + 1).map((r) => ({ ...r })), error: null };
+                },
+              };
+            },
+          };
         },
         update(patch) {
           updateCalls += 1;
@@ -304,6 +312,17 @@ assert.ok(mockDb.getRows().every((r) => r.first_tour_status === true), 'All exis
 
 const secondRun = await seedFirstTourStatus(mockDb, { dryRun: false });
 assert.equal(secondRun.updatedCount, 0, 'Second run is idempotent');
+
+// Verify chunked batching for > 100 pending users
+const manyRows = Array.from({ length: 105 }, (_, i) => ({
+  id: `bulk-${i}`,
+  discord_username: `Fox${i}`,
+  first_tour_status: false,
+}));
+const bulkDb = createMockSupabase(manyRows);
+const bulkSummary = await seedFirstTourStatus(bulkDb, { dryRun: false });
+assert.equal(bulkSummary.updatedCount, 105);
+assert.equal(bulkDb.getUpdateCalls(), 2, 'Chunks updates into batches of 100');
 
 // 8. Migration, schema, API, prototype, and live dashboard wiring checks
 const migrationSql = readFileSync(new URL('../supabase/migrations/20261211_guided_tour_flag.sql', import.meta.url), 'utf8');

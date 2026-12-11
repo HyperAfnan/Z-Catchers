@@ -219,11 +219,14 @@ export default function HomePage() {
     hasAutoStartedTourRef.current = true;
     setCurrentUser((prev) => (prev ? { ...prev, first_tour_status: true } : prev));
     try {
-      await fetch('/api/members/tour', {
+      const res = await fetch('/api/members/tour', {
         method: 'POST',
         credentials: 'include',
         keepalive: true,
       });
+      if (!res.ok) {
+        console.warn('Failed to persist guided tour status:', res.status);
+      }
     } catch (err) {
       console.warn('Failed to persist guided tour status:', err);
     }
@@ -799,6 +802,8 @@ export default function HomePage() {
   const primaryTourMemberId =
     categorized.overdue[0]?.member.id ??
     categorized.windingDown[0]?.member.id ??
+    categorized.awake[0]?.member.id ??
+    categorized.sleeping[0]?.member.id ??
     null;
 
   // Home Screen App Badging API: Sync overdue friend count to mobile PWA icon
@@ -1063,23 +1068,28 @@ export default function HomePage() {
               defaultExpanded={false}
             >
               {categorized.awake.map(({ member, state }) => (
-                <MemberCard
+                <div
                   key={member.id}
-                  member={member}
-                  state={state}
-                  currentMemberId={currentUser?.id}
-                  isStarred={starredMembers.includes(member.id)}
-                  onToggleStar={handleToggleStar}
-                  onCheckIn={handleCheckIn}
-                  onCancelInBed={handleCancelInBed}
-                  isCheckingIn={isCheckingIn}
-                  onOpenMetastrike={handleOpenMetastrike}
-                  isModerator={Boolean(currentUser?.is_moderator)}
-                  onOpenProfile={handleOpenMemberProfile}
-                  onOpenSleepCalendar={handleOpenMemberProfile}
-                  onWakeUp={handleWakeUp}
-                  onOpenPunishments={() => openMySleep('punishments')}
-                />
+                  data-tour={primaryTourMemberId === member.id ? 'tour-primary-card' : undefined}
+                  className="min-w-0"
+                >
+                  <MemberCard
+                    member={member}
+                    state={state}
+                    currentMemberId={currentUser?.id}
+                    isStarred={starredMembers.includes(member.id)}
+                    onToggleStar={handleToggleStar}
+                    onCheckIn={handleCheckIn}
+                    onCancelInBed={handleCancelInBed}
+                    isCheckingIn={isCheckingIn}
+                    onOpenMetastrike={handleOpenMetastrike}
+                    isModerator={Boolean(currentUser?.is_moderator)}
+                    onOpenProfile={handleOpenMemberProfile}
+                    onOpenSleepCalendar={handleOpenMemberProfile}
+                    onWakeUp={handleWakeUp}
+                    onOpenPunishments={() => openMySleep('punishments')}
+                  />
+                </div>
               ))}
             </StatusBucket>
 
@@ -1095,23 +1105,28 @@ export default function HomePage() {
               emptyMessage="No members currently asleep."
             >
               {categorized.sleeping.map(({ member, state }) => (
-                <MemberCard
+                <div
                   key={member.id}
-                  member={member}
-                  state={state}
-                  currentMemberId={currentUser?.id}
-                  isStarred={starredMembers.includes(member.id)}
-                  onToggleStar={handleToggleStar}
-                  onCheckIn={handleCheckIn}
-                  onCancelInBed={handleCancelInBed}
-                  isCheckingIn={isCheckingIn}
-                  onOpenMetastrike={handleOpenMetastrike}
-                  isModerator={Boolean(currentUser?.is_moderator)}
-                  onOpenProfile={handleOpenMemberProfile}
-                  onOpenSleepCalendar={handleOpenMemberProfile}
-                  onWakeUp={handleWakeUp}
-                  onOpenPunishments={() => openMySleep('punishments')}
-                />
+                  data-tour={primaryTourMemberId === member.id ? 'tour-primary-card' : undefined}
+                  className="min-w-0"
+                >
+                  <MemberCard
+                    member={member}
+                    state={state}
+                    currentMemberId={currentUser?.id}
+                    isStarred={starredMembers.includes(member.id)}
+                    onToggleStar={handleToggleStar}
+                    onCheckIn={handleCheckIn}
+                    onCancelInBed={handleCancelInBed}
+                    isCheckingIn={isCheckingIn}
+                    onOpenMetastrike={handleOpenMetastrike}
+                    isModerator={Boolean(currentUser?.is_moderator)}
+                    onOpenProfile={handleOpenMemberProfile}
+                    onOpenSleepCalendar={handleOpenMemberProfile}
+                    onWakeUp={handleWakeUp}
+                    onOpenPunishments={() => openMySleep('punishments')}
+                  />
+                </div>
               ))}
             </StatusBucket>
           </>
