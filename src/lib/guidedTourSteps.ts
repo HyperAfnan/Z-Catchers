@@ -86,7 +86,7 @@ export const ZC_GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
     title: 'Converted bedtimes and Discord nags',
     description:
       "Each card shows your friend's bedtime in your time plus minutes overdue or left in grace. Use Nag in Journal or Say Goodnight to open their Discord journal thread.",
-    target: '[data-tour="tour-primary-card"], [data-tour="tour-overdue-card"]',
+    target: '[data-tour="tour-primary-card"]',
     placement: 'bottom',
     foxState: 'alert',
   },
@@ -95,7 +95,7 @@ export const ZC_GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
     title: 'Schedules, strikes, and Metastrikes',
     description:
       "Open Details to view a member's local schedule, streak, and monthly strike count. Your own Details sheet also shows open punishments and lets you request one of 3 monthly Metastrike passes.",
-    target: '[data-tour="tour-primary-card"] button[aria-label^="Details for"], [data-tour="tour-overdue-card"] button[aria-label^="Details for"]',
+    target: '[data-tour="tour-primary-card"] button[aria-label^="Details for"]',
     placement: 'top',
     foxState: 'lantern',
   },

@@ -328,13 +328,7 @@ assert.match(livePage, /fetch\(['"]\/api\/members\/tour['"]/);
 assert.match(livePage, /onStartTour=\{startGuidedTour\}/);
 assert.match(livePage, /<RosterIntro\b/);
 assert.match(livePage, /<GuidedTour\b/);
-
-const prototypeSource = readFileSync(new URL('../src/app/tour-prototype/page.tsx', import.meta.url), 'utf8');
-assert.match(prototypeSource, /computeMemberState/);
-assert.match(prototypeSource, /<RosterIntro\b/);
-assert.match(prototypeSource, /<GuidedTour\b/);
-assert.match(prototypeSource, /data-tour="tour-quick-checkin"/);
-assert.match(prototypeSource, /data-tour="tour-roster-filter"/);
-assert.match(prototypeSource, /'tour-overdue-card'/);
+assert.match(livePage, /data-tour="tour-quick-checkin"/);
+assert.match(livePage, /data-tour="tour-roster-filter"/);
 
 console.log('✅ Guided tour rollout, API, seed script, Account settings, and UI checks passed.');
