@@ -14,9 +14,12 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'placeholder-anon-key';
 const {
   ZC_GUIDED_TOUR_STEPS,
   computeTooltipPosition,
+  getTourMemberBucketId,
   resolveStepSelector,
 } = await import('../src/lib/guidedTourSteps.ts');
-const { GuidedTour } = await import('../src/components/GuidedTour.tsx');
+const { getTourTabWrapTarget, GuidedTour } = await import('../src/components/GuidedTour.tsx');
+const { StatusBucket } = await import('../src/components/StatusBucket.tsx');
+const { UnifiedOnboardingCard } = await import('../src/components/UnifiedOnboardingCard.tsx');
 const { RosterIntro } = await import('../src/components/RosterIntro.tsx');
 const { MyScheduleModal } = await import('../src/components/MyScheduleModal.tsx');
 const {
@@ -72,6 +75,22 @@ const desktopClamped = computeTooltipPosition(edgeRightTarget, { width: 352, hei
 assert.ok(desktopClamped.left + 352 <= 1440 - 12, 'Clamps right edge inside 1440px viewport');
 assert.ok(desktopClamped.arrowOffset >= 24 && desktopClamped.arrowOffset <= 352 - 24);
 
+for (const [placement, target] of [
+  ['top', { top: 800, left: 300, width: 40, height: 40 }],
+  ['bottom', { top: -1000, left: 300, width: 40, height: 40 }],
+  ['right', { top: 240, left: -500, width: 40, height: 40 }],
+  ['left', { top: 240, left: 900, width: 40, height: 40 }],
+]) {
+  const positioned = computeTooltipPosition(target, { width: 280, height: 200 }, { width: 800, height: 600 }, placement);
+  assert.equal(positioned.actualPlacement, placement, `Honors available ${placement} placement`);
+  assert.ok(positioned.top >= 12 && positioned.top <= 600 - 200 - 12, `${placement} placement clamps vertical coordinates`);
+  assert.ok(positioned.left >= 12 && positioned.left <= 800 - 280 - 12, `${placement} placement clamps horizontal coordinates`);
+}
+
+const oversizedCentered = computeTooltipPosition(null, { width: 500, height: 1000 }, { width: 320, height: 240 });
+assert.equal(oversizedCentered.top, 12, 'Oversized centered tooltip starts at the viewport margin');
+assert.equal(oversizedCentered.left, 12, 'Oversized centered tooltip starts at the viewport margin');
+
 // 4. GuidedTour component rendering across closed, first, middle, and final steps
 const closedMarkup = renderToStaticMarkup(
   createElement(GuidedTour, {
@@ -96,6 +115,12 @@ const firstStepMarkup = renderToStaticMarkup(
   })
 );
 assert.match(firstStepMarkup, /role="dialog"/);
+assert.match(firstStepMarkup, /max-height:/, 'Tooltip height is constrained to the viewport');
+assert.match(firstStepMarkup, /overflow-y-auto/, 'Long tooltip copy can scroll');
+assert.ok(
+  firstStepMarkup.indexOf('absolute -top') < firstStepMarkup.indexOf('overflow-y-auto'),
+  'Tooltip caret stays outside the scrollable content region'
+);
 assert.match(firstStepMarkup, /Step 1 of 8/);
 assert.match(firstStepMarkup, /Live bedtime roster/);
 assert.match(firstStepMarkup, />Skip</);
@@ -103,6 +128,57 @@ assert.match(firstStepMarkup, /<button[^>]*disabled=""[^>]*>[\s\S]*Prev/);
 assert.match(firstStepMarkup, />Next</);
 assert.equal((firstStepMarkup.match(/min-h-\[44px\] min-w-\[44px\]/g) ?? []).length, 3);
 assert.doesNotMatch(firstStepMarkup, /#FFFFFF|#000000|blue-500|indigo-600/i);
+
+const firstFocusable = {};
+const middleFocusable = {};
+const lastFocusable = {};
+const tooltipRoot = {
+  contains(element) {
+    return element === tooltipRoot || element === firstFocusable || element === middleFocusable || element === lastFocusable;
+  },
+};
+const focusables = [firstFocusable, middleFocusable, lastFocusable];
+assert.equal(getTourTabWrapTarget(tooltipRoot, tooltipRoot, focusables, true), lastFocusable, 'Shift+Tab from the dialog root wraps to the last control');
+assert.equal(getTourTabWrapTarget(tooltipRoot, tooltipRoot, focusables, false), firstFocusable, 'Tab from the dialog root enters the first control');
+assert.equal(getTourTabWrapTarget(tooltipRoot, firstFocusable, focusables, true), lastFocusable, 'Shift+Tab from the first control wraps to the last');
+assert.equal(getTourTabWrapTarget(tooltipRoot, lastFocusable, focusables, false), firstFocusable, 'Tab from the last control wraps to the first');
+assert.equal(getTourTabWrapTarget(tooltipRoot, middleFocusable, focusables, false), null, 'Interior Tab navigation follows normal document order');
+assert.equal(getTourTabWrapTarget(tooltipRoot, {}, focusables, true), lastFocusable, 'Shift+Tab entering from outside is trapped');
+assert.equal(getTourTabWrapTarget(tooltipRoot, tooltipRoot, [], true), null, 'Empty focusable lists are handled safely');
+
+const temporaryExpandedBucket = renderToStaticMarkup(
+  createElement(StatusBucket, {
+    id: 'awake',
+    title: 'Awake',
+    count: 1,
+    defaultExpanded: false,
+    temporaryExpanded: true,
+    children: createElement('span', null, 'Tour target member'),
+  })
+);
+assert.match(temporaryExpandedBucket, /aria-expanded="true"/);
+assert.match(temporaryExpandedBucket, /Tour target member/, 'Temporary tour expansion reveals the bucket contents');
+const normallyCollapsedBucket = renderToStaticMarkup(
+  createElement(StatusBucket, {
+    id: 'awake',
+    title: 'Awake',
+    count: 1,
+    defaultExpanded: false,
+    children: createElement('span', null, 'Tour target member'),
+  })
+);
+assert.match(normallyCollapsedBucket, /aria-expanded="false"/);
+assert.doesNotMatch(normallyCollapsedBucket, /Tour target member/, 'Saved collapsed state remains the default without a tour override');
+
+const testBuckets = {
+  overdue: [],
+  windingDown: [{ member: { id: 'selected-member' } }],
+  awake: [],
+  sleeping: [],
+};
+assert.equal(getTourMemberBucketId('selected-member', testBuckets), 'winding-down');
+assert.equal(getTourMemberBucketId('missing-member', testBuckets), null);
+assert.equal(getTourMemberBucketId(null, testBuckets), null);
 
 const middleStepMarkup = renderToStaticMarkup(
   createElement(GuidedTour, {
@@ -212,6 +288,11 @@ assert.equal(
 );
 
 // 7. Account Settings replay, card-first wiring, and absence of database migration
+const latchedOnboardingMarkup = renderToStaticMarkup(
+  createElement(UnifiedOnboardingCard, { isResolutionLatched: true })
+);
+assert.equal(latchedOnboardingMarkup, '', 'The onboarding card stays hidden after its resolution is latched by the page');
+
 const rosterIntroMarkup = renderToStaticMarkup(
   createElement(RosterIntro, { foxState: 'lantern', summary: '2 winding down' })
 );
@@ -238,7 +319,11 @@ const livePage = readFileSync(new URL('../src/app/page.tsx', import.meta.url), '
 assert.match(livePage, /shouldAutoStartGuidedTour\(isOnboardingResolved, currentUser\.id, tourProgress\)/);
 assert.match(livePage, /onContinueToTour=\{handleContinueToGuidedTour\}/);
 assert.match(livePage, /onResolved=\{handleOnboardingResolved\}/);
+assert.match(livePage, /isResolutionLatched=\{isOnboardingResolved\}/);
 assert.match(livePage, /onStartTour=\{startGuidedTour\}/);
+assert.match(livePage, /getTourMemberBucketId\(primaryTourMemberId, categorized\)/);
+assert.match(livePage, /temporaryExpanded=\{temporaryTourBucketId === 'awake' \? true : undefined\}/);
+assert.match(livePage, /clearPrivateView = useCallback\(\(\) => \{[\s\S]*?autoStartedTourForMemberRef\.current = null;[\s\S]*?setIsTourOpen\(false\);[\s\S]*?setTourStepIndex\(0\);/);
 assert.doesNotMatch(livePage, /first_tour_status|\/api\/members\/tour/);
 assert.match(livePage, /<RosterIntro\b/);
 assert.match(livePage, /<GuidedTour\b/);

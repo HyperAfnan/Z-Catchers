@@ -37,6 +37,27 @@ export interface ComputedTooltipPosition {
   arrowOffset: number;
 }
 
+export interface GuidedTourMemberBuckets {
+  overdue: readonly { member: { id: string } }[];
+  windingDown: readonly { member: { id: string } }[];
+  awake: readonly { member: { id: string } }[];
+  sleeping: readonly { member: { id: string } }[];
+}
+
+export type GuidedTourBucketId = 'overdue-past-bedtime' | 'winding-down' | 'awake' | 'sleeping';
+
+export function getTourMemberBucketId(
+  memberId: string | null | undefined,
+  buckets: GuidedTourMemberBuckets,
+): GuidedTourBucketId | null {
+  if (!memberId) return null;
+  if (buckets.overdue.some(({ member }) => member.id === memberId)) return 'overdue-past-bedtime';
+  if (buckets.windingDown.some(({ member }) => member.id === memberId)) return 'winding-down';
+  if (buckets.awake.some(({ member }) => member.id === memberId)) return 'awake';
+  if (buckets.sleeping.some(({ member }) => member.id === memberId)) return 'sleeping';
+  return null;
+}
+
 /**
  * Core Z Catchers guided tour steps walking through live roster buckets,
  * timezone conversion, check-ins, buddy filtering, Discord nags, details,
@@ -153,8 +174,8 @@ export function computeTooltipPosition(
 
   if (!targetRect || targetRect.width <= 0 || targetRect.height <= 0) {
     return {
-      top: Math.max(margin, Math.round((viewport.height - safeHeight) / 2)),
-      left: Math.max(margin, Math.round((viewport.width - safeWidth) / 2)),
+      top: clamp(Math.round((viewport.height - safeHeight) / 2), margin, maxTop),
+      left: clamp(Math.round((viewport.width - safeWidth) / 2), margin, maxLeft),
       actualPlacement: 'center',
       arrowOffset: Math.round(safeWidth / 2),
     };
@@ -214,6 +235,11 @@ export function computeTooltipPosition(
     chosen = 'top';
     top = Math.max(margin, targetRect.top - gap - safeHeight);
   }
+
+  // Keep every placement branch in bounds, including targets that are themselves
+  // partly outside the viewport and tooltips taller or wider than the viewport.
+  top = clamp(top, margin, maxTop);
+  left = clamp(left, margin, maxLeft);
 
   const arrowOffset =
     chosen === 'top' || chosen === 'bottom'

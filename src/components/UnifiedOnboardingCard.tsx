@@ -42,6 +42,7 @@ export interface UnifiedOnboardingCardProps {
   onDismiss?: () => void;
   onContinueToTour?: () => void;
   onResolved?: () => void;
+  isResolutionLatched?: boolean;
 }
 
 export const STORAGE_KEY_PWA_DISMISSED = 'zcatchers_pwa_banner_dismissed_at';
@@ -64,6 +65,7 @@ export function UnifiedOnboardingCard({
   onDismiss,
   onContinueToTour,
   onResolved,
+  isResolutionLatched = false,
 }: UnifiedOnboardingCardProps) {
   const [isDismissed, setIsDismissed] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -310,7 +312,7 @@ export function UnifiedOnboardingCard({
 
   // Auto-dismiss permanently when BOTH standalone mode and push notifications are active,
   // or if dismissed by user within cooldown window.
-  if (isResolved) {
+  if (isResolutionLatched || isResolved) {
     return null;
   }
 

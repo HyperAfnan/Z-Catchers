@@ -22,6 +22,24 @@ export interface GuidedTourProps {
 
 const SPOTLIGHT_PADDING = 6;
 
+export function getTourTabWrapTarget(
+  container: HTMLElement,
+  activeElement: Element | null,
+  focusables: readonly HTMLElement[],
+  shiftKey: boolean,
+): HTMLElement | null {
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (!first || !last) return null;
+
+  if (!container.contains(activeElement) || activeElement === container) {
+    return shiftKey ? last : first;
+  }
+  if (shiftKey && activeElement === first) return last;
+  if (!shiftKey && activeElement === last) return first;
+  return null;
+}
+
 /**
  * Interactive guided tour overlay and tooltip popover styled in the Warm Dark design system.
  * Highlights one feature at a time with a spotlight cutout, contextual Sleepy Fox pose,
@@ -176,17 +194,15 @@ export function GuidedTour({
           event.preventDefault();
           return;
         }
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (!tooltipRef.current.contains(document.activeElement)) {
+        const wrapTarget = getTourTabWrapTarget(
+          tooltipRef.current,
+          document.activeElement,
+          focusables,
+          event.shiftKey,
+        );
+        if (wrapTarget) {
           event.preventDefault();
-          first.focus();
-        } else if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
+          wrapTarget.focus();
         }
       } else if (!isEditing && event.key === 'ArrowRight') {
         event.preventDefault();
@@ -290,8 +306,9 @@ export function GuidedTour({
         style={{
           top: position.top,
           left: position.left,
+          maxHeight: Math.max(1, viewport.height - 24),
         }}
-        className="fixed z-[72] w-[min(22rem,calc(100vw-24px))] rounded-2xl border border-status-amber/50 bg-night-surface p-4 text-cream-primary shadow-2xl outline-none transition-[top,left] duration-200 ease-out motion-reduce:transition-none"
+        className="fixed z-[72] flex w-[min(22rem,calc(100vw-24px))] flex-col rounded-2xl border border-status-amber/50 bg-night-surface p-4 text-cream-primary shadow-2xl outline-none transition-[top,left] duration-200 ease-out motion-reduce:transition-none"
       >
         {/* Directional pointer caret */}
         {position.actualPlacement === 'bottom' && (
@@ -323,51 +340,53 @@ export function GuidedTour({
           />
         )}
 
-        {/* Header: Fox pose + Step progress + Skip action */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span aria-hidden="true" className="shrink-0">
-              <FoxMascot state={activeStep.foxState ?? 'logo'} size={24} />
-            </span>
-            <span className="text-xs font-semibold tabular-nums text-status-amber">
-              Step {safeIndex + 1} of {steps.length}
-            </span>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {/* Header: Fox pose + Step progress + Skip action */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span aria-hidden="true" className="shrink-0">
+                <FoxMascot state={activeStep.foxState ?? 'logo'} size={24} />
+              </span>
+              <span className="text-xs font-semibold tabular-nums text-status-amber">
+                Step {safeIndex + 1} of {steps.length}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onSkip}
+              aria-label="Skip guided tour"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-cream-secondary transition-colors hover:bg-night-elevated hover:text-cream-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-amber focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface"
+            >
+              <span>Skip</span>
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onSkip}
-            aria-label="Skip guided tour"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-cream-secondary transition-colors hover:bg-night-elevated hover:text-cream-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-amber focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface"
-          >
-            <span>Skip</span>
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
+          {/* Title and feature copywriting */}
+          <div className="mt-1.5 space-y-1.5">
+            <h2 id={titleId} className="text-base font-bold leading-snug text-cream-primary">
+              {activeStep.title}
+            </h2>
+            <p id={descId} className="text-sm leading-relaxed text-cream-secondary">
+              {activeStep.description}
+            </p>
+          </div>
 
-        {/* Title and feature copywriting */}
-        <div className="mt-1.5 space-y-1.5">
-          <h2 id={titleId} className="text-base font-bold leading-snug text-cream-primary">
-            {activeStep.title}
-          </h2>
-          <p id={descId} className="text-sm leading-relaxed text-cream-secondary">
-            {activeStep.description}
-          </p>
-        </div>
-
-        {/* Progress track */}
-        <div
-          className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-night-elevated"
-          aria-hidden="true"
-        >
+          {/* Progress track */}
           <div
-            className="h-full rounded-full bg-status-amber transition-[width] duration-200 ease-out motion-reduce:transition-none"
-            style={{ width: `${progressPercent}%` }}
-          />
+            className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-night-elevated"
+            aria-hidden="true"
+          >
+            <div
+              className="h-full rounded-full bg-status-amber transition-[width] duration-200 ease-out motion-reduce:transition-none"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
         </div>
 
-        {/* Footer controls: Prev + Next/Done */}
-        <div className="mt-3.5 flex items-center justify-between gap-2">
+        {/* Footer controls remain reachable while long copy scrolls above. */}
+        <div className="mt-3.5 flex shrink-0 items-center justify-between gap-2">
           <button
             type="button"
             disabled={isFirstStep}

@@ -16,7 +16,7 @@ import { SleepCalendarModal } from '@/components/SleepCalendarModal';
 import { PinnedSelfActionBar } from '@/components/PinnedSelfActionBar';
 import { RosterIntro } from '@/components/RosterIntro';
 import { GuidedTour } from '@/components/GuidedTour';
-import { ZC_GUIDED_TOUR_STEPS } from '@/lib/guidedTourSteps';
+import { getTourMemberBucketId, ZC_GUIDED_TOUR_STEPS } from '@/lib/guidedTourSteps';
 import {
   hasCompletedGuidedTour,
   markGuidedTourCompleted,
@@ -152,6 +152,10 @@ export default function HomePage() {
 
   const clearPrivateView = useCallback(() => {
     signedInId.current = null;
+    autoStartedTourForMemberRef.current = null;
+    setIsTourOpen(false);
+    setTourStepIndex(0);
+    setTourProgress(null);
     setCurrentUser(null);
     setIsSessionChecked(false);
     setMembers([]);
@@ -834,6 +838,11 @@ export default function HomePage() {
     categorized.awake[0]?.member.id ??
     categorized.sleeping[0]?.member.id ??
     null;
+  const activeTourStepId = ZC_GUIDED_TOUR_STEPS[tourStepIndex]?.id;
+  const temporaryTourBucketId =
+    isTourOpen && (activeTourStepId === 'member-card-nag' || activeTourStepId === 'card-details')
+      ? getTourMemberBucketId(primaryTourMemberId, categorized)
+      : null;
 
   // Home Screen App Badging API: Sync overdue friend count to mobile PWA icon
   useEffect(() => {
@@ -934,6 +943,7 @@ export default function HomePage() {
           onPushStateChanged={setIsPushEnabled}
           onContinueToTour={handleContinueToGuidedTour}
           onResolved={handleOnboardingResolved}
+          isResolutionLatched={isOnboardingResolved}
         />
 
         <div className="mb-2 md:flex md:items-center md:justify-between md:gap-6">
@@ -1025,6 +1035,7 @@ export default function HomePage() {
               accentColor="text-status-coral"
               icon={<ShieldAlert className="h-4 w-4 text-status-coral" aria-hidden="true" />}
               defaultExpanded={true}
+              temporaryExpanded={temporaryTourBucketId === 'overdue-past-bedtime' ? true : undefined}
               showEmptyState={false}
             >
               {categorized.overdue.map(({ member, state }) => (
@@ -1061,6 +1072,7 @@ export default function HomePage() {
               accentColor="text-status-amber"
               icon={<Sparkles className="h-4 w-4 text-status-amber" aria-hidden="true" />}
               defaultExpanded={true}
+              temporaryExpanded={temporaryTourBucketId === 'winding-down' ? true : undefined}
               showEmptyState={false}
             >
               {categorized.windingDown.map(({ member, state }) => (
@@ -1097,6 +1109,7 @@ export default function HomePage() {
               accentColor="text-cream-secondary"
               icon={<Sun className="h-4 w-4 text-cream-secondary" aria-hidden="true" />}
               defaultExpanded={false}
+              temporaryExpanded={temporaryTourBucketId === 'awake' ? true : undefined}
             >
               {categorized.awake.map(({ member, state }) => (
                 <div
@@ -1132,6 +1145,7 @@ export default function HomePage() {
               accentColor="text-cream-secondary"
               icon={<Moon className="h-4 w-4 text-cream-secondary" aria-hidden="true" />}
               defaultExpanded={false}
+              temporaryExpanded={temporaryTourBucketId === 'sleeping' ? true : undefined}
               showEmptyState={true}
               emptyMessage="No members currently asleep."
             >
