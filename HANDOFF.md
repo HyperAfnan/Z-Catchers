@@ -1,7 +1,7 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-12-12T20:06:18Z
-> **Active working branch:** `feat/guided-tour` (`406ca697c3e2e2538a0eba19eaac4f2f0d741312`), 5 commits ahead of `origin/dev`; current task changes are uncommitted.
+> **Last Updated:** 2026-12-12T20:07:36Z
+> **Active working branch:** `feat/guided-tour`; implementation commit `820b1fa` is pushed to `origin/feat/guided-tour` (6 commits ahead of `origin/dev` before this handoff-only commit).
 > **Verification:** `npx tsc --noEmit`, `node --import tsx scripts/test-guided-tour.mjs`, `node --import tsx scripts/test-unified-pwa-push-onboarding.mjs`, `node --import tsx scripts/test-smart-status-bucket-folding.mjs`, and `git diff --check` passed. Full `npm run test:unit` passed all 62 suites (463.64s). Diagnostics reported no errors or warnings in the changed TS/TSX files.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
@@ -27,7 +27,7 @@
 
 | Milestone | Status | Next action |
 | --- | --- | --- |
-| Address five open PR #150 guided-tour findings | DONE | Code and focused regressions are in place; resolve their review threads if requested. |
+| Address five open PR #150 guided-tour findings | DONE | Implementation is committed and pushed; applicable GitHub review threads remain open. |
 | Address account-switch residual on outdated PR #150 thread | DONE | Tour state is cleared synchronously with private identity. |
 | TypeScript and focused feature verification | DONE | All checks listed in header passed. |
 | Complete unit-suite verification | DONE | All 62 `npm run test:unit` suites passed in 463.64 seconds. |
@@ -3663,7 +3663,7 @@ d:\Projects\Z Catchers\
 
 ## 7. Immediate Next Steps (For the Next Agent / Session)
 
-**Current task — PR #150 guided-tour review fixes on `feat/guided-tour`.** Five open findings and the valid account-switch residual are implemented. `npx tsc --noEmit`, all three focused regressions, and all 62 `npm run test:unit` suites passed. No schema, API, or migration changes were made. The earlier pagination/retry findings remain resolved on GitHub. The valid findings’ GitHub review threads have not been resolved in this task; the tested code changes remain uncommitted on the feature branch.
+**Current task — PR #150 guided-tour review fixes on `feat/guided-tour`.** Five open findings and the valid account-switch residual are implemented in pushed commit `820b1fa`. `npx tsc --noEmit`, all three focused regressions, and all 62 `npm run test:unit` suites passed. No schema, API, or migration changes were made. The earlier pagination/retry findings remain resolved on GitHub. The valid findings’ GitHub review threads have not been resolved in this task.
 
 **Privilege hardening (existing separate work).** Review [PR #148](https://github.com/KrishJdev/Z-Catchers/pull/148) into `dev`. For the separately authorized dev-to-main release, use the [Phase 4 checklist](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-4) to repeat the live legacy binding inventory, apply migrations in order, and record the Owner task, Discord, push, scheduler, ledger, and installed PWA evidence.
 
