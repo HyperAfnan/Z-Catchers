@@ -1,7 +1,7 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-12-13T12:47:08Z
-> **Active working branch:** `feat/guided-tour` at `3ccaa5c`, 7 commits ahead of `origin/dev`; current follow-up fixes are uncommitted. Prior implementation commits are pushed to `origin/feat/guided-tour`.
+> **Last Updated:** 2026-12-13T12:49:22Z
+> **Active working branch:** `feat/guided-tour` at implementation commit `c6e1baf`, pushed to `origin/feat/guided-tour`; 8 commits ahead of `origin/dev`.
 > **Verification:** `npx tsc --noEmit`, `node --import tsx scripts/test-guided-tour.mjs`, `node --import tsx scripts/test-unified-pwa-push-onboarding.mjs`, and `git diff --check` passed. Full `npm run test:unit` passed all 62 suites (474.56s). Diagnostics were clean on the preceding implementation; no schema or migration changes were made.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
@@ -16,14 +16,14 @@
 
 ---
 
-## December 13 — PR #150 Follow-up Review Findings Implemented
+## December 13 — PR #150 Follow-up Review Findings Implemented and Pushed
 
 - Reset `isOnboardingResolved` in `clearPrivateView` and keyed `UnifiedOnboardingCard` by the current member identity. This clears the page latch on account switches and remounts the card so its one-time resolution-report ref is fresh for the next member.
 - Extracted `GuidedTourTooltipCard` so its test can render an explicit non-center placement. The regression now confirms the caret exists and, in the actual React element tree, is not nested under the scroll region.
 - Verified the existing resolution-latch regression for older comment [4900123829](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900123829) and resolved that GitHub thread.
 - Added identity-change and positioned-caret assertions in `scripts/test-guided-tour.mjs`. Focused guided-tour and onboarding checks, `npx tsc --noEmit`, `git diff --check`, and all 62 unit suites pass (474.56s).
 - Modified files: `HANDOFF.md`, `scripts/test-guided-tour.mjs`, `src/app/page.tsx`, and `src/components/GuidedTour.tsx`. No files were created/deleted; no migration or schema changes were made.
-- New threads [4900407800](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900407800) and [4900407803](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900407803) remain open until these uncommitted fixes are pushed.
+- Committed the follow-up fixes as `c6e1baf` and pushed them to `origin/feat/guided-tour`. GitHub reports both new threads [4900407800](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900407800) and [4900407803](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900407803) resolved.
 
 | Milestone | Status | Next action |
 | --- | --- | --- |
@@ -31,7 +31,7 @@
 | Caret-rendering test finding 4900407800 | DONE | Real non-center caret renders and containment is covered. |
 | Identity-scoped onboarding finding 4900407803 | DONE | Latch resets and card remounts on member identity changes. |
 | Full verification | DONE | TypeScript, focused suites, and all 62 unit suites pass. |
-| Resolve the two new GitHub threads | TODO | Push the tested changes, then resolve both threads. |
+| Resolve the two new GitHub threads | DONE | Both threads report resolved after commit `c6e1baf` was pushed. |
 
 ---
 
@@ -3682,7 +3682,7 @@ d:\Projects\Z Catchers\
 
 ## 7. Immediate Next Steps (For the Next Agent / Session)
 
-**Current task — PR #150 follow-up review findings on `feat/guided-tour`.** The older latch finding was verified and its thread resolved. New findings 4900407800 (caret test) and 4900407803 (identity-scoped onboarding latch) are implemented locally; TypeScript, focused tests, and all 62 unit suites pass. No migrations or schema changes were made. The two new GitHub threads remain open until the uncommitted fixes are pushed.
+**Current task — PR #150 follow-up review findings on `feat/guided-tour`.** The older latch finding and both new findings 4900407800 (caret test) and 4900407803 (identity-scoped onboarding latch) are addressed. Commit `c6e1baf` is pushed, and GitHub reports all three relevant threads resolved. TypeScript, focused tests, and all 62 unit suites pass. No migrations or schema changes were made.
 
 **Privilege hardening (existing separate work).** Review [PR #148](https://github.com/KrishJdev/Z-Catchers/pull/148) into `dev`. For the separately authorized dev-to-main release, use the [Phase 4 checklist](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-4) to repeat the live legacy binding inventory, apply migrations in order, and record the Owner task, Discord, push, scheduler, ledger, and installed PWA evidence.
 
