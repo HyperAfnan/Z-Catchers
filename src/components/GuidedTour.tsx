@@ -6,6 +6,7 @@ import { FoxMascot } from '@/components/FoxMascot';
 import {
   computeTooltipPosition,
   resolveStepSelector,
+  type ComputedTooltipPosition,
   type GuidedTourStep,
   type RectBox,
   type SizeBox,
@@ -15,6 +16,22 @@ export interface GuidedTourProps {
   steps: readonly GuidedTourStep[];
   isOpen: boolean;
   currentStepIndex: number;
+  onStepChange: (nextIndex: number) => void;
+  onSkip: () => void;
+  onComplete: () => void;
+}
+
+interface GuidedTourTooltipCardProps {
+  activeStep: GuidedTourStep;
+  safeIndex: number;
+  stepCount: number;
+  isFirstStep: boolean;
+  isLastStep: boolean;
+  position: ComputedTooltipPosition;
+  viewportHeight: number;
+  titleId: string;
+  descId: string;
+  tooltipRef: React.Ref<HTMLDivElement>;
   onStepChange: (nextIndex: number) => void;
   onSkip: () => void;
   onComplete: () => void;
@@ -38,6 +55,153 @@ export function getTourTabWrapTarget(
   if (shiftKey && activeElement === first) return last;
   if (!shiftKey && activeElement === last) return first;
   return null;
+}
+
+export function GuidedTourTooltipCard({
+  activeStep,
+  safeIndex,
+  stepCount,
+  isFirstStep,
+  isLastStep,
+  position,
+  viewportHeight,
+  titleId,
+  descId,
+  tooltipRef,
+  onStepChange,
+  onSkip,
+  onComplete,
+}: GuidedTourTooltipCardProps) {
+  const progressPercent = Math.round(((safeIndex + 1) / stepCount) * 100);
+
+  return (
+    <div
+      ref={tooltipRef}
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby={titleId}
+      aria-describedby={descId}
+      tabIndex={-1}
+      data-tour-tooltip-card="true"
+      style={{
+        top: position.top,
+        left: position.left,
+        maxHeight: Math.max(1, viewportHeight - 24),
+      }}
+      className="fixed z-[72] flex w-[min(22rem,calc(100vw-24px))] flex-col rounded-2xl border border-status-amber/50 bg-night-surface p-4 text-cream-primary shadow-2xl outline-none transition-[top,left] duration-200 ease-out motion-reduce:transition-none"
+    >
+      {/* Directional pointer caret */}
+      {position.actualPlacement === 'bottom' && (
+        <span
+          aria-hidden="true"
+          data-tour-caret="true"
+          style={{ left: position.arrowOffset - 6 }}
+          className="absolute -top-[7px] h-3 w-3 rotate-45 border-l border-t border-status-amber/50 bg-night-surface"
+        />
+      )}
+      {position.actualPlacement === 'top' && (
+        <span
+          aria-hidden="true"
+          data-tour-caret="true"
+          style={{ left: position.arrowOffset - 6 }}
+          className="absolute -bottom-[7px] h-3 w-3 rotate-45 border-b border-r border-status-amber/50 bg-night-surface"
+        />
+      )}
+      {position.actualPlacement === 'right' && (
+        <span
+          aria-hidden="true"
+          data-tour-caret="true"
+          style={{ top: position.arrowOffset - 6 }}
+          className="absolute -left-[7px] h-3 w-3 rotate-45 border-b border-l border-status-amber/50 bg-night-surface"
+        />
+      )}
+      {position.actualPlacement === 'left' && (
+        <span
+          aria-hidden="true"
+          data-tour-caret="true"
+          style={{ top: position.arrowOffset - 6 }}
+          className="absolute -right-[7px] h-3 w-3 rotate-45 border-r border-t border-status-amber/50 bg-night-surface"
+        />
+      )}
+
+      <div
+        data-tour-scroll-region="true"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        {/* Header: Fox pose + Step progress + Skip action */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" className="shrink-0">
+              <FoxMascot state={activeStep.foxState ?? 'logo'} size={24} />
+            </span>
+            <span className="text-xs font-semibold tabular-nums text-status-amber">
+              Step {safeIndex + 1} of {stepCount}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSkip}
+            aria-label="Skip guided tour"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-cream-secondary transition-colors hover:bg-night-elevated hover:text-cream-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-amber focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface"
+          >
+            <span>Skip</span>
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Title and feature copywriting */}
+        <div className="mt-1.5 space-y-1.5">
+          <h2 id={titleId} className="text-base font-bold leading-snug text-cream-primary">
+            {activeStep.title}
+          </h2>
+          <p id={descId} className="text-sm leading-relaxed text-cream-secondary">
+            {activeStep.description}
+          </p>
+        </div>
+
+        {/* Progress track */}
+        <div
+          className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-night-elevated"
+          aria-hidden="true"
+        >
+          <div
+            className="h-full rounded-full bg-status-amber transition-[width] duration-200 ease-out motion-reduce:transition-none"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Footer controls remain reachable while long copy scrolls above. */}
+      <div className="mt-3.5 flex shrink-0 items-center justify-between gap-2">
+        <button
+          type="button"
+          disabled={isFirstStep}
+          onClick={() => onStepChange(safeIndex - 1)}
+          className="inline-flex min-h-[44px] min-w-[44px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-night-border bg-night-elevated px-3 text-sm font-semibold text-cream-primary transition-colors hover:bg-night-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-amber focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-night-elevated"
+        >
+          <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Prev</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (isLastStep) onComplete();
+            else onStepChange(safeIndex + 1);
+          }}
+          className="inline-flex min-h-[44px] min-w-[44px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-status-amber px-3 text-sm font-bold text-night-bg transition-colors hover:bg-fox-amber focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream-primary focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface"
+        >
+          <span>{isLastStep ? 'Done' : 'Next'}</span>
+          {!isLastStep && <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />}
+        </button>
+      </div>
+
+      <p className="sr-only" aria-live="polite">
+        Step {safeIndex + 1} of {stepCount}: {activeStep.title}
+      </p>
+    </div>
+  );
 }
 
 /**
@@ -236,7 +400,6 @@ export function GuidedTour({
       }
     : null;
 
-  const progressPercent = Math.round(((safeIndex + 1) / steps.length) * 100);
 
   return (
     <div className="fixed inset-0 z-[70]" aria-hidden={false}>
@@ -295,126 +458,21 @@ export function GuidedTour({
         />
       )}
 
-      {/* Guided Tour Tooltip Card */}
-      <div
-        ref={tooltipRef}
-        role="dialog"
-        aria-modal="false"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        tabIndex={-1}
-        style={{
-          top: position.top,
-          left: position.left,
-          maxHeight: Math.max(1, viewport.height - 24),
-        }}
-        className="fixed z-[72] flex w-[min(22rem,calc(100vw-24px))] flex-col rounded-2xl border border-status-amber/50 bg-night-surface p-4 text-cream-primary shadow-2xl outline-none transition-[top,left] duration-200 ease-out motion-reduce:transition-none"
-      >
-        {/* Directional pointer caret */}
-        {position.actualPlacement === 'bottom' && (
-          <span
-            aria-hidden="true"
-            style={{ left: position.arrowOffset - 6 }}
-            className="absolute -top-[7px] h-3 w-3 rotate-45 border-l border-t border-status-amber/50 bg-night-surface"
-          />
-        )}
-        {position.actualPlacement === 'top' && (
-          <span
-            aria-hidden="true"
-            style={{ left: position.arrowOffset - 6 }}
-            className="absolute -bottom-[7px] h-3 w-3 rotate-45 border-b border-r border-status-amber/50 bg-night-surface"
-          />
-        )}
-        {position.actualPlacement === 'right' && (
-          <span
-            aria-hidden="true"
-            style={{ top: position.arrowOffset - 6 }}
-            className="absolute -left-[7px] h-3 w-3 rotate-45 border-b border-l border-status-amber/50 bg-night-surface"
-          />
-        )}
-        {position.actualPlacement === 'left' && (
-          <span
-            aria-hidden="true"
-            style={{ top: position.arrowOffset - 6 }}
-            className="absolute -right-[7px] h-3 w-3 rotate-45 border-r border-t border-status-amber/50 bg-night-surface"
-          />
-        )}
-
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {/* Header: Fox pose + Step progress + Skip action */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span aria-hidden="true" className="shrink-0">
-                <FoxMascot state={activeStep.foxState ?? 'logo'} size={24} />
-              </span>
-              <span className="text-xs font-semibold tabular-nums text-status-amber">
-                Step {safeIndex + 1} of {steps.length}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={onSkip}
-              aria-label="Skip guided tour"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-cream-secondary transition-colors hover:bg-night-elevated hover:text-cream-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-amber focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface"
-            >
-              <span>Skip</span>
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-
-          {/* Title and feature copywriting */}
-          <div className="mt-1.5 space-y-1.5">
-            <h2 id={titleId} className="text-base font-bold leading-snug text-cream-primary">
-              {activeStep.title}
-            </h2>
-            <p id={descId} className="text-sm leading-relaxed text-cream-secondary">
-              {activeStep.description}
-            </p>
-          </div>
-
-          {/* Progress track */}
-          <div
-            className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-night-elevated"
-            aria-hidden="true"
-          >
-            <div
-              className="h-full rounded-full bg-status-amber transition-[width] duration-200 ease-out motion-reduce:transition-none"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Footer controls remain reachable while long copy scrolls above. */}
-        <div className="mt-3.5 flex shrink-0 items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={isFirstStep}
-            onClick={() => onStepChange(safeIndex - 1)}
-            className="inline-flex min-h-[44px] min-w-[44px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-night-border bg-night-elevated px-3 text-sm font-semibold text-cream-primary transition-colors hover:bg-night-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-amber focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-night-elevated"
-          >
-            <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Prev</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (isLastStep) onComplete();
-              else onStepChange(safeIndex + 1);
-            }}
-            className="inline-flex min-h-[44px] min-w-[44px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-status-amber px-3 text-sm font-bold text-night-bg transition-colors hover:bg-fox-amber focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream-primary focus-visible:ring-offset-2 focus-visible:ring-offset-night-surface"
-          >
-            <span>{isLastStep ? 'Done' : 'Next'}</span>
-            {!isLastStep && <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          </button>
-        </div>
-
-        {/* Screen-reader live announcement on step transitions */}
-        <p className="sr-only" aria-live="polite">
-          Step {safeIndex + 1} of {steps.length}: {activeStep.title}
-        </p>
-      </div>
+      <GuidedTourTooltipCard
+        activeStep={activeStep}
+        safeIndex={safeIndex}
+        stepCount={steps.length}
+        isFirstStep={isFirstStep}
+        isLastStep={isLastStep}
+        position={position}
+        viewportHeight={viewport.height}
+        titleId={titleId}
+        descId={descId}
+        tooltipRef={tooltipRef}
+        onStepChange={onStepChange}
+        onSkip={onSkip}
+        onComplete={onComplete}
+      />
     </div>
   );
 }

@@ -156,6 +156,7 @@ export default function HomePage() {
     setIsTourOpen(false);
     setTourStepIndex(0);
     setTourProgress(null);
+    setIsOnboardingResolved(false);
     setCurrentUser(null);
     setIsSessionChecked(false);
     setMembers([]);
@@ -937,6 +938,7 @@ export default function HomePage() {
         )}
 
         <UnifiedOnboardingCard
+          key={currentUser?.id ?? 'anonymous'}
           onEnablePush={handleOpenPushModal}
           isPushGranted={isPushEnabled}
           currentUser={currentUser}

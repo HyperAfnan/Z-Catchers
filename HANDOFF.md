@@ -1,8 +1,8 @@
 # Project Handoff Document: Z Catchers (`HANDOFF.md`)
 
-> **Last Updated:** 2026-12-12T20:07:36Z
-> **Active working branch:** `feat/guided-tour`; implementation commit `820b1fa` is pushed to `origin/feat/guided-tour` (6 commits ahead of `origin/dev` before this handoff-only commit).
-> **Verification:** `npx tsc --noEmit`, `node --import tsx scripts/test-guided-tour.mjs`, `node --import tsx scripts/test-unified-pwa-push-onboarding.mjs`, `node --import tsx scripts/test-smart-status-bucket-folding.mjs`, and `git diff --check` passed. Full `npm run test:unit` passed all 62 suites (463.64s). Diagnostics reported no errors or warnings in the changed TS/TSX files.
+> **Last Updated:** 2026-12-13T12:47:08Z
+> **Active working branch:** `feat/guided-tour` at `3ccaa5c`, 7 commits ahead of `origin/dev`; current follow-up fixes are uncommitted. Prior implementation commits are pushed to `origin/feat/guided-tour`.
+> **Verification:** `npx tsc --noEmit`, `node --import tsx scripts/test-guided-tour.mjs`, `node --import tsx scripts/test-unified-pwa-push-onboarding.mjs`, and `git diff --check` passed. Full `npm run test:unit` passed all 62 suites (474.56s). Diagnostics were clean on the preceding implementation; no schema or migration changes were made.
 > **Target Integration Branch:** `dev`  
 > **Production Branch:** `main`  
 > **Merged Integration Pull Requests:** [#14 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/14), [#16 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/16), [#17 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/17), [#18 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/18), [#19 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/19), [#21 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/21), [#23 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/23), [#25 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/25), [#27 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/27), [#44 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/44), [#49 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/49), [#51 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/51), [#53 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/53), [#54 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/54), [#55 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/55), [#56 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/56), [#57 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/57), [#58 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/58), [#60 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/60), [#72 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/72), [#73 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/73), [#74 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/74), [#75 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/75), [#77 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/77), [#78 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/78), [#80 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/80), [#82 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/82), [#84 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/84), [#85 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/85), [#86 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/86), [#87 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/87), [#89 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/89), [#90 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/90), [#91 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/91), [#92 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/92), [#93 [MERGED]](https://github.com/KrishJdev/Z-Catchers/pull/93)  
@@ -13,6 +13,25 @@
 > **Phase 2 build status:** `npx tsc --noEmit`, `npm run test:unit` (56 suites), and `npm run build` passed in [hosted verification](https://github.com/KrishJdev/Z-Catchers/actions/runs/45821428341/job/139914385187). The [seeded Chromium run](https://github.com/KrishJdev/Z-Catchers/actions/runs/45822195353/job/139917029268) passed.
 > **Prior build status:** GitHub CI passed TypeScript, the build, and all 56 `npm run test:unit` suites on `e9e1115`. The dispatcher smoke run reached the shared strike-history fixture and exposed a PostgREST schema reload race. The smoke test now requests the reload and waits for that RPC before exercising the history route. Hosted checks on the follow-up are pending. [PR #123 checks](https://github.com/KrishJdev/Z-Catchers/pull/123/checks)
 
+
+---
+
+## December 13 — PR #150 Follow-up Review Findings Implemented
+
+- Reset `isOnboardingResolved` in `clearPrivateView` and keyed `UnifiedOnboardingCard` by the current member identity. This clears the page latch on account switches and remounts the card so its one-time resolution-report ref is fresh for the next member.
+- Extracted `GuidedTourTooltipCard` so its test can render an explicit non-center placement. The regression now confirms the caret exists and, in the actual React element tree, is not nested under the scroll region.
+- Verified the existing resolution-latch regression for older comment [4900123829](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900123829) and resolved that GitHub thread.
+- Added identity-change and positioned-caret assertions in `scripts/test-guided-tour.mjs`. Focused guided-tour and onboarding checks, `npx tsc --noEmit`, `git diff --check`, and all 62 unit suites pass (474.56s).
+- Modified files: `HANDOFF.md`, `scripts/test-guided-tour.mjs`, `src/app/page.tsx`, and `src/components/GuidedTour.tsx`. No files were created/deleted; no migration or schema changes were made.
+- New threads [4900407800](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900407800) and [4900407803](https://github.com/KrishJdev/Z-Catchers/pull/150#discussion_r4900407803) remain open until these uncommitted fixes are pushed.
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| Older resolution-latch thread 4900123829 | DONE | Verified existing fix and resolved the thread. |
+| Caret-rendering test finding 4900407800 | DONE | Real non-center caret renders and containment is covered. |
+| Identity-scoped onboarding finding 4900407803 | DONE | Latch resets and card remounts on member identity changes. |
+| Full verification | DONE | TypeScript, focused suites, and all 62 unit suites pass. |
+| Resolve the two new GitHub threads | TODO | Push the tested changes, then resolve both threads. |
 
 ---
 
@@ -27,7 +46,7 @@
 
 | Milestone | Status | Next action |
 | --- | --- | --- |
-| Address five open PR #150 guided-tour findings | DONE | Implementation is committed and pushed; applicable GitHub review threads remain open. |
+| Address five open PR #150 guided-tour findings | DONE | Fixes are pushed; follow-up findings are tracked in the newer December 13 entry. |
 | Address account-switch residual on outdated PR #150 thread | DONE | Tour state is cleared synchronously with private identity. |
 | TypeScript and focused feature verification | DONE | All checks listed in header passed. |
 | Complete unit-suite verification | DONE | All 62 `npm run test:unit` suites passed in 463.64 seconds. |
@@ -3663,7 +3682,7 @@ d:\Projects\Z Catchers\
 
 ## 7. Immediate Next Steps (For the Next Agent / Session)
 
-**Current task — PR #150 guided-tour review fixes on `feat/guided-tour`.** Five open findings and the valid account-switch residual are implemented in pushed commit `820b1fa`. `npx tsc --noEmit`, all three focused regressions, and all 62 `npm run test:unit` suites passed. No schema, API, or migration changes were made. The earlier pagination/retry findings remain resolved on GitHub. The valid findings’ GitHub review threads have not been resolved in this task.
+**Current task — PR #150 follow-up review findings on `feat/guided-tour`.** The older latch finding was verified and its thread resolved. New findings 4900407800 (caret test) and 4900407803 (identity-scoped onboarding latch) are implemented locally; TypeScript, focused tests, and all 62 unit suites pass. No migrations or schema changes were made. The two new GitHub threads remain open until the uncommitted fixes are pushed.
 
 **Privilege hardening (existing separate work).** Review [PR #148](https://github.com/KrishJdev/Z-Catchers/pull/148) into `dev`. For the separately authorized dev-to-main release, use the [Phase 4 checklist](PUNISHMENTS_RELEASE_CHECKLIST.md#verify-privilege-hardening-phase-4) to repeat the live legacy binding inventory, apply migrations in order, and record the Owner task, Discord, push, scheduler, ledger, and installed PWA evidence.
 

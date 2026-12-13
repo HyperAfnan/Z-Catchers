@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { createElement } from 'react';
+import { createElement, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 process.env.NODE_ENV = 'test';
@@ -17,7 +17,7 @@ const {
   getTourMemberBucketId,
   resolveStepSelector,
 } = await import('../src/lib/guidedTourSteps.ts');
-const { getTourTabWrapTarget, GuidedTour } = await import('../src/components/GuidedTour.tsx');
+const { getTourTabWrapTarget, GuidedTour, GuidedTourTooltipCard } = await import('../src/components/GuidedTour.tsx');
 const { StatusBucket } = await import('../src/components/StatusBucket.tsx');
 const { UnifiedOnboardingCard } = await import('../src/components/UnifiedOnboardingCard.tsx');
 const { RosterIntro } = await import('../src/components/RosterIntro.tsx');
@@ -117,10 +117,6 @@ const firstStepMarkup = renderToStaticMarkup(
 assert.match(firstStepMarkup, /role="dialog"/);
 assert.match(firstStepMarkup, /max-height:/, 'Tooltip height is constrained to the viewport');
 assert.match(firstStepMarkup, /overflow-y-auto/, 'Long tooltip copy can scroll');
-assert.ok(
-  firstStepMarkup.indexOf('absolute -top') < firstStepMarkup.indexOf('overflow-y-auto'),
-  'Tooltip caret stays outside the scrollable content region'
-);
 assert.match(firstStepMarkup, /Step 1 of 8/);
 assert.match(firstStepMarkup, /Live bedtime roster/);
 assert.match(firstStepMarkup, />Skip</);
@@ -128,6 +124,50 @@ assert.match(firstStepMarkup, /<button[^>]*disabled=""[^>]*>[\s\S]*Prev/);
 assert.match(firstStepMarkup, />Next</);
 assert.equal((firstStepMarkup.match(/min-h-\[44px\] min-w-\[44px\]/g) ?? []).length, 3);
 assert.doesNotMatch(firstStepMarkup, /#FFFFFF|#000000|blue-500|indigo-600/i);
+
+const positionedTooltipProps = {
+  activeStep: ZC_GUIDED_TOUR_STEPS[0],
+  safeIndex: 0,
+  stepCount: ZC_GUIDED_TOUR_STEPS.length,
+  isFirstStep: true,
+  isLastStep: false,
+  position: { top: 120, left: 100, actualPlacement: 'bottom', arrowOffset: 160 },
+  viewportHeight: 800,
+  titleId: 'positioned-tooltip-title',
+  descId: 'positioned-tooltip-description',
+  tooltipRef: null,
+  onStepChange() {},
+  onSkip() {},
+  onComplete() {},
+};
+const positionedTooltipMarkup = renderToStaticMarkup(
+  createElement(GuidedTourTooltipCard, positionedTooltipProps)
+);
+assert.match(positionedTooltipMarkup, /data-tour-caret="true"/, 'A non-center placement renders a caret');
+
+function findElementPath(node, propName, path = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElementPath(child, propName, path);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isValidElement(node)) return null;
+  const nextPath = [...path, node];
+  if (node.props?.[propName]) return nextPath;
+  return findElementPath(node.props?.children, propName, nextPath);
+}
+
+const positionedTooltipTree = GuidedTourTooltipCard(positionedTooltipProps);
+const renderedCaretPath = findElementPath(positionedTooltipTree, 'data-tour-caret');
+const scrollRegionPath = findElementPath(positionedTooltipTree, 'data-tour-scroll-region');
+assert.ok(renderedCaretPath, 'The positioned React tree contains a caret element');
+assert.ok(scrollRegionPath, 'The positioned React tree contains its scrollable region');
+assert.ok(
+  !renderedCaretPath.includes(scrollRegionPath.at(-1)),
+  'The actual caret element is outside the scrollable content region'
+);
 
 const firstFocusable = {};
 const middleFocusable = {};
@@ -291,7 +331,7 @@ assert.equal(
 const latchedOnboardingMarkup = renderToStaticMarkup(
   createElement(UnifiedOnboardingCard, { isResolutionLatched: true })
 );
-assert.equal(latchedOnboardingMarkup, '', 'The onboarding card stays hidden after its resolution is latched by the page');
+assert.equal(latchedOnboardingMarkup, '', 'The page latch keeps an internally unresolved card hidden');
 
 const rosterIntroMarkup = renderToStaticMarkup(
   createElement(RosterIntro, { foxState: 'lantern', summary: '2 winding down' })
@@ -323,7 +363,8 @@ assert.match(livePage, /isResolutionLatched=\{isOnboardingResolved\}/);
 assert.match(livePage, /onStartTour=\{startGuidedTour\}/);
 assert.match(livePage, /getTourMemberBucketId\(primaryTourMemberId, categorized\)/);
 assert.match(livePage, /temporaryExpanded=\{temporaryTourBucketId === 'awake' \? true : undefined\}/);
-assert.match(livePage, /clearPrivateView = useCallback\(\(\) => \{[\s\S]*?autoStartedTourForMemberRef\.current = null;[\s\S]*?setIsTourOpen\(false\);[\s\S]*?setTourStepIndex\(0\);/);
+assert.match(livePage, /clearPrivateView = useCallback\(\(\) => \{[\s\S]*?autoStartedTourForMemberRef\.current = null;[\s\S]*?setIsTourOpen\(false\);[\s\S]*?setTourStepIndex\(0\);[\s\S]*?setIsOnboardingResolved\(false\);/);
+assert.match(livePage, /<UnifiedOnboardingCard\s+key=\{currentUser\?\.id \?\? 'anonymous'\}/, 'Onboarding card internal resolution state resets when member identity changes');
 assert.doesNotMatch(livePage, /first_tour_status|\/api\/members\/tour/);
 assert.match(livePage, /<RosterIntro\b/);
 assert.match(livePage, /<GuidedTour\b/);
